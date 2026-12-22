@@ -45,20 +45,20 @@ BRC-100 wallet enrollment is not supported by this command.
 
 ## Commands
 
-| Command | Job |
-| --- | --- |
-| `sigma identity create` | Mint a Type42 `rootPk` + first BAP, encrypt `.bep` |
-| `sigma identity info` | Public fields from a local backup |
-| `sigma backup encrypt` | JSON → `.bep` |
-| `sigma auth sign-in` | Existing-profile Bitcoin-Auth; cookie jar; no profile mutation |
-| `sigma auth sign-up` | Explicit agent-owned Type42 enrollment and exact mapping verification |
-| `sigma backup push` | POST ciphertext only |
-| `sigma oauth register` | Session `/api/oauth-clients` or RFC 7591 DCR |
-| `sigma doctor` | Env, files, RFC 8414, session |
-| `sigma diagnose bap` | Public BAP profile; optional `--pubkey` registered-list check |
-| `sigma diagnose identities` | `GET /api/user/bap-ids` (`--pubkey` or session cookie) |
-| `sigma diagnose last-oauth` | Last selected BAP for `--pubkey` `--client-id` |
-| `sigma diagnose client` | Public OAuth client metadata |
+| Command                     | Job                                                                   |
+| --------------------------- | --------------------------------------------------------------------- |
+| `sigma identity create`     | Mint a Type42 `rootPk` + first BAP, encrypt `.bep`                    |
+| `sigma identity info`       | Public fields from a local backup                                     |
+| `sigma backup encrypt`      | JSON → `.bep`                                                         |
+| `sigma auth sign-in`        | Existing-profile Bitcoin-Auth; cookie jar; no profile mutation        |
+| `sigma auth sign-up`        | Explicit agent-owned Type42 enrollment and exact mapping verification |
+| `sigma backup push`         | POST ciphertext only                                                  |
+| `sigma oauth register`      | Session `/api/oauth-clients` or RFC 7591 DCR                          |
+| `sigma doctor`              | Env, files, RFC 8414, session                                         |
+| `sigma diagnose bap`        | Public BAP profile; optional `--pubkey` registered-list check         |
+| `sigma diagnose identities` | `GET /api/user/bap-ids` (`--pubkey` or session cookie)                |
+| `sigma diagnose last-oauth` | Last selected BAP for `--pubkey` `--client-id`                        |
+| `sigma diagnose client`     | Public OAuth client metadata                                          |
 
 Password sources (exactly one): `--password-file`, `--password-stdin`, or `SIGMA_BACKUP_PASSWORD`. `--password` on argv is rejected.
 
@@ -76,7 +76,6 @@ bunx @sigma-auth/cli diagnose last-oauth --pubkey 03a42932… --client-id dropli
 `diagnose bap` treats a profile 404 as a successful diagnosis (`found: false`), not a command failure.
 
 Contract: `docs/specs/sigma-cli-v1.md` in [sigma-auth](https://github.com/b-open-io/sigma-auth).
-
 
 ### Delegated agent authorization
 

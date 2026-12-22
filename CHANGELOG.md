@@ -12,7 +12,6 @@
 - Require a fresh signup session; support explicit recovery after interrupted enrollment without automatic replay.
 - Give cryptographic CLI regression tests a bounded 30-second deadline.
 
-
 ## 0.0.5
 
 ### Fixed

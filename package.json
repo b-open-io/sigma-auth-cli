@@ -36,13 +36,14 @@
 	},
 	"dependencies": {
 		"@auth/agent": "0.6.2",
-		"@bsv/sdk": "^2.5.0",
+		"@bsv/sdk": "^4.3.0",
 		"bitcoin-auth": "^0.0.8",
-		"bitcoin-backup": "^0.0.13",
-		"bsv-bap": "^0.3.3"
+		"bitcoin-backup": "^0.2.0",
+		"bsv-bap": "^0.3.7"
 	},
 	"devDependencies": {
-		"@types/bun": "latest",
-		"typescript": "^5"
+		"@biomejs/biome": "^2.6.11",
+		"@types/bun": "^1.5.0",
+		"typescript": "^7.1.2"
 	}
 }
