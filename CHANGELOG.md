@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `auth sign-up` signs the registration of the identity: one token from the account key and one from the identity's root key, over the path and the exact body. Servers that require proof of the identity refuse the older, unsigned registration.
+
 ## 0.0.7
 
 ### Changed
