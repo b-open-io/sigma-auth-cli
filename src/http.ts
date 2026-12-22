@@ -1,14 +1,10 @@
 import {
-	CliError,
-	codeForHttp,
-	exitForHttp,
-} from "./error.ts";
-import {
 	cookieHeaderFor,
 	deleteJar,
 	loadJar,
 	mergeSetCookies,
 } from "./cookies.ts";
+import { CliError, codeForHttp, exitForHttp } from "./error.ts";
 
 export type HttpClient = {
 	baseUrl: string;
@@ -41,7 +37,7 @@ export async function requestJson(
 		withCookies?: boolean;
 		saveCookies?: boolean;
 		replaceCookies?: boolean;
-	}
+	},
 ): Promise<{ status: number; headers: Headers; json: unknown; text: string }> {
 	const url = `${client.baseUrl}${path}`;
 	const headers = new Headers(opts?.headers);
@@ -52,6 +48,11 @@ export async function requestJson(
 		const cookie = cookieHeaderFor(url, loadJar(client.cookieJar));
 		if (cookie) {
 			headers.set("cookie", cookie);
+			// The server refuses a cookie-authenticated change that does not say
+			// where it came from. This tool talks to the server it signed in to.
+			if (!headers.has("origin")) {
+				headers.set("origin", new URL(client.baseUrl).origin);
+			}
 		}
 	}
 	const response = await client.fetchImpl(url, {
@@ -87,11 +88,13 @@ export function throwHttp(
 	status: number,
 	json: unknown,
 	text: string,
-	headers?: Headers
+	headers?: Headers,
 ): never {
-	const record = json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+	const record =
+		json && typeof json === "object" ? (json as Record<string, unknown>) : {};
 	let message =
-		(typeof record.error_description === "string" && record.error_description) ||
+		(typeof record.error_description === "string" &&
+			record.error_description) ||
 		(typeof record.message === "string" && record.message) ||
 		(typeof record.error === "string" && record.error) ||
 		text ||
