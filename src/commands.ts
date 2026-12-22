@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { KeyDeriver, PrivateKey } from "@bsv/sdk";
 import { getAuthToken } from "bitcoin-auth";
 import type { BapMasterBackup } from "bitcoin-backup";
 import { isLegacyBackup, isType42Backup } from "bitcoin-backup";
@@ -301,17 +302,38 @@ export async function authSignUp(
 				);
 			}
 
+			// Registering an identity is signed twice over this path and the exact
+			// body: by the account key it names, and by the identity's root key
+			// (identity-0 of the account key), which is where the ID comes from.
+			const registerBody = JSON.stringify({
+				bapId: member.bapId,
+				name: ("label" in backup && backup.label) || "Agent identity",
+				isPrimary: true,
+				accountPubkey: member.pubkey,
+				counter,
+			});
+			const rootWif = new KeyDeriver(PrivateKey.fromWif(member.wif))
+				.derivePrivateKey([1, "sigma"], "identity-0", "self")
+				.toWif();
 			const registered = await requestJson(
 				client,
 				"POST",
 				"/api/user/bap-ids",
 				{
-					body: {
-						bapId: member.bapId,
-						name: ("label" in backup && backup.label) || "Agent identity",
-						isPrimary: true,
-						accountPubkey: member.pubkey,
-						counter,
+					body: registerBody,
+					headers: {
+						"x-auth-token": getAuthToken({
+							privateKeyWif: member.wif,
+							requestPath: "/api/user/bap-ids",
+							body: registerBody,
+							scheme: "brc77",
+						}),
+						"x-root-key-token": getAuthToken({
+							privateKeyWif: rootWif,
+							requestPath: "/api/user/bap-ids",
+							body: registerBody,
+							scheme: "brc77",
+						}),
 					},
 					withCookies: true,
 				},

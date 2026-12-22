@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HD, Mnemonic, PrivateKey } from "@bsv/sdk";
+import { HD, KeyDeriver, Mnemonic, PrivateKey } from "@bsv/sdk";
 import { parseAuthToken, verifyAuthToken } from "bitcoin-auth";
 import { decryptBackup, isType42Backup } from "bitcoin-backup";
+import { bapIdFromPubkey } from "bsv-bap";
 import {
 	bapFromBackup,
 	createMasterBackup,
@@ -887,6 +888,29 @@ describe("explicit identity enrollment", () => {
 						accountPubkey: member.pubkey,
 						counter: 7,
 					});
+					// Signed by the account key and by the root key the ID comes from.
+					for (const [name, signer] of [
+						["x-auth-token", member.pubkey],
+						[
+							"x-root-key-token",
+							new KeyDeriver(PrivateKey.fromWif(member.wif))
+								.derivePrivateKey([1, "sigma"], "identity-0", "self")
+								.toPublicKey()
+								.toString(),
+						],
+					] as const) {
+						const token = must(headers.get(name), name);
+						expect(parseAuthToken(token)?.pubkey).toBe(signer);
+						if (name === "x-root-key-token")
+							expect(bapIdFromPubkey(signer)).toBe(member.bapId);
+						expect(
+							verifyAuthToken(token, {
+								requestPath: "/api/user/bap-ids",
+								timestamp: must(parseAuthToken(token), "token").timestamp,
+								body,
+							}),
+						).toBe(true);
+					}
 					return ok({
 						success: true,
 						bapId: {
