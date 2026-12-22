@@ -1,398 +1,301 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
-import { createPublicKey, verify } from "node:crypto";
-import { mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentCommand, agentUrl, validateAgentProvider } from "../src/agent.ts";
-import { agentStore } from "../src/agent-store.ts";
+import { PrivateKey } from "@bsv/sdk";
+import { agentCommand, agentOrigin, clean } from "../src/agent.ts";
+import { type AgentState, newState, saveState } from "../src/agent-keys.ts";
 import { parseArgs } from "../src/args.ts";
 import { loadConfig } from "../src/config.ts";
 
-function must<T>(value: T | null | undefined, what: string): T {
-	if (value === null || value === undefined) throw new Error(`missing ${what}`);
-	return value;
-}
-
-const origin = "http://localhost:19119";
-const issuer = `${origin}/api/auth`;
-const config = {
-	version: "1",
-	provider_name: "Mock",
-	description: "Mock provider",
-	issuer,
-	algorithms: ["EdDSA"],
-	modes: ["delegated" as const],
-	approval_methods: ["device_authorization"],
-	endpoints: {
-		register: "/agent/register",
-		status: "/agent/status",
-		revoke: "/agent/revoke",
-		capabilities: "/capability/list",
-		execute: "/capability/execute",
-	},
-	capabilities: [{ name: "profile.read", description: "Read profile" }],
-};
-const restores: (() => void)[] = [];
+const servers: ReturnType<typeof Bun.serve>[] = [];
 afterEach(() => {
-	for (const restore of restores.splice(0)) restore();
+	for (const server of servers.splice(0)) server.stop(true);
 });
 
-function fixture() {
+const DELEGATION_TYPE = "30kchAJIGfLxzCNloCJNLI3AtkgA8UbkxlXU2Cj4PpA=";
+const SIGMA_KEY = PrivateKey.fromRandom().toPublicKey().toString();
+
+type Seen = { method: string; path: string };
+
+/** A stand-in for Sigma that answers the few routes the agent commands use. */
+function sigma(handler: (request: Request, url: URL) => Response | undefined) {
+	const seen: Seen[] = [];
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(request) {
+			const url = new URL(request.url);
+			seen.push({ method: request.method, path: url.pathname });
+			if (url.pathname === "/manifest.json") {
+				return Response.json({ metanet: { trust: { publicKey: SIGMA_KEY } } });
+			}
+			return handler(request, url) ?? new Response("{}", { status: 404 });
+		},
+	});
+	servers.push(server);
+	return { origin: `http://127.0.0.1:${server.port}`, seen };
+}
+
+function setup(origin: string) {
 	const home = mkdtempSync(join(tmpdir(), "sigma-agent-test-"));
-	let now = 2_000_000_000_000;
-	const clock = spyOn(Date, "now").mockImplementation(() => now);
-	restores.push(() => clock.mockRestore());
-	const requests: { url: string; init?: RequestInit }[] = [];
-	let status = "pending";
-	let throttle = false;
-	let offline = false;
-	let revokeOk = true;
-	let discovery = config;
-	let publicKey: Record<string, unknown> | undefined;
-	const fetchMock = spyOn(globalThis, "fetch").mockImplementation((async (
-		input: string | URL | Request,
-		init?: RequestInit,
-	) => {
-		const url = String(input);
-		requests.push({ url, init });
-		expect(init?.redirect).toBe("error");
-		expect(init?.credentials).toBe("omit");
-		expect(new Headers(init?.headers).has("cookie")).toBe(false);
-		if (url.endsWith("agent-configuration")) return Response.json(discovery);
-		if (url.endsWith("/agent/register")) {
-			const body = JSON.parse(String(init?.body));
-			expect(body.mode).toBe("delegated");
-			expect(body.capabilities).toEqual(["profile.read"]);
-			const token = must(
-				new Headers(init?.headers).get("authorization"),
-				"authorization",
-			).slice(7);
-			const claims = JSON.parse(
-				Buffer.from(must(token.split(".")[1], "part"), "base64url").toString(),
-			);
-			publicKey = claims.agent_public_key;
+	return { home, state: join(home, "agent.json"), origin };
+}
+
+async function run(origin: string, home: string, argv: string[]) {
+	const args = parseArgs([
+		"agent",
+		...argv,
+		"--base-url",
+		origin,
+		"--home",
+		home,
+		"--json",
+		"--quiet",
+	]);
+	const output: string[] = [];
+	const write = process.stdout.write.bind(process.stdout);
+	process.stdout.write = ((chunk: string | Uint8Array) => {
+		output.push(String(chunk));
+		return true;
+	}) as typeof process.stdout.write;
+	try {
+		const code = await agentCommand(args, loadConfig(args));
+		return { code, output: output.join("") };
+	} finally {
+		process.stdout.write = write;
+	}
+}
+
+async function withState(
+	origin: string,
+	statePath: string,
+	edit: (state: AgentState) => void,
+) {
+	const state = await newState(origin);
+	state.agentId = "agent-1";
+	state.hostId = "host-1";
+	edit(state);
+	saveState(statePath, state);
+	return state;
+}
+
+test("an address with credentials, a query, or plain http off this machine is refused", () => {
+	expect(agentOrigin("https://staging.sigmaidentity.com")).toBe(
+		"https://staging.sigmaidentity.com",
+	);
+	expect(agentOrigin("http://127.0.0.1:1911")).toBe("http://127.0.0.1:1911");
+	for (const bad of [
+		"http://example.com",
+		"https://user:pw@example.com",
+		"https://example.com/path",
+		"https://example.com/?a=1",
+		"not a url",
+	]) {
+		expect(() => agentOrigin(bad)).toThrow();
+	}
+});
+
+test("what a server sends loses its control characters before it is printed", () => {
+	expect(clean("ok\u001b[2J\u0007\nnext\u0085")).toBe("ok?[2J??next?");
+	expect(clean("plain text")).toBe("plain text");
+});
+
+test("an approval link on another server is refused, and nothing more is asked", async () => {
+	const { origin, seen } = sigma((request, url) =>
+		url.pathname === "/api/auth/agent/register" && request.method === "POST"
+			? Response.json({
+					agent_id: "agent-1",
+					approval: {
+						expires_in: 300,
+						interval: 1,
+						user_code: "ABCD-EFGH",
+						verification_uri_complete:
+							"https://evil.example.com/agent/approve?code=ABCD-EFGH",
+					},
+					host_id: "host-1",
+					status: "pending",
+				})
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	await expect(
+		run(origin, home, [
+			"connect",
+			"--name",
+			"bot",
+			"--state",
+			state,
+			"--wait",
+			"5",
+		]),
+	).rejects.toThrow("another server");
+	expect(seen.map((entry) => entry.path)).toEqual(["/api/auth/agent/register"]);
+});
+
+test("an approval link carrying credentials is refused", async () => {
+	const { origin } = sigma((request, url) =>
+		url.pathname === "/api/auth/agent/register" && request.method === "POST"
+			? Response.json({
+					agent_id: "a",
+					approval: {
+						user_code: "ABCD-EFGH",
+						verification_uri_complete: "http://user:pw@127.0.0.1/agent/approve",
+					},
+					host_id: "h",
+				})
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	await expect(
+		run(origin, home, ["connect", "--name", "bot", "--state", state]),
+	).rejects.toThrow();
+});
+
+test("a server's refusal is printed without its control characters", async () => {
+	const { origin } = sigma((_request, url) =>
+		url.pathname === "/api/auth/agent/register"
+			? Response.json({ message: "no\u001b]0;pwned\u0007" }, { status: 400 })
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	await expect(
+		run(origin, home, ["connect", "--name", "bot", "--state", state]),
+	).rejects.toThrow("no?]0;pwned?");
+});
+
+test("present refuses a service address that is not https, or that has credentials", async () => {
+	const { origin } = sigma(() => undefined);
+	const { home, state } = setup(origin);
+	await withState(origin, state, (saved) => {
+		saved.permissions.push({
+			certificate: {},
+			revealedToSigma: true,
+			serialNumber: "s1",
+			subjectKeyring: {},
+		});
+	});
+	const service = PrivateKey.fromRandom().toPublicKey().toString();
+	for (const address of [
+		"http://service.example.com/x",
+		"https://user:pw@service.example.com/x",
+	]) {
+		await expect(
+			run(origin, home, [
+				"present",
+				"--state",
+				state,
+				"--service",
+				address,
+				"--service-key",
+				service,
+			]),
+		).rejects.toThrow("must be https");
+	}
+});
+
+test("present will not send a permission Sigma has not accepted", async () => {
+	const { origin } = sigma(() => undefined);
+	const { home, state } = setup(origin);
+	await withState(origin, state, (saved) => {
+		saved.permissions.push({
+			certificate: {},
+			revealedToSigma: false,
+			serialNumber: "s1",
+			subjectKeyring: {},
+		});
+	});
+	await expect(
+		run(origin, home, [
+			"present",
+			"--state",
+			state,
+			"--service",
+			"http://127.0.0.1:9/x",
+			"--service-key",
+			PrivateKey.fromRandom().toPublicKey().toString(),
+		]),
+	).rejects.toThrow("accepted");
+});
+
+test("a server that does not prove it is the service gets nothing and is an error", async () => {
+	const plain = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => new Response("anything", { status: 402 }),
+	});
+	servers.push(plain);
+	const { origin } = sigma(() => undefined);
+	const { home, state } = setup(origin);
+	await withState(origin, state, (saved) => {
+		saved.permissions.push({
+			certificate: { certifier: SIGMA_KEY, fields: {} },
+			revealedToSigma: true,
+			serialNumber: "s1",
+			subjectKeyring: {},
+		});
+	});
+	await expect(
+		run(origin, home, [
+			"present",
+			"--state",
+			state,
+			"--service",
+			`http://127.0.0.1:${plain.port}/x`,
+			"--service-key",
+			PrivateKey.fromRandom().toPublicKey().toString(),
+		]),
+	).rejects.toThrow();
+});
+
+test("a certificate listed under another serial number, or by another owner, is not saved", async () => {
+	const owner = PrivateKey.fromRandom().toPublicKey().toString();
+	const stranger = PrivateKey.fromRandom().toPublicKey().toString();
+	let holder = "";
+	const { origin } = sigma((_request, url) => {
+		if (url.pathname.endsWith("/delegations/pending")) {
 			return Response.json({
-				agent_id: "agent/one",
-				host_id: "host",
-				mode: "delegated",
-				status: "pending",
-				agent_capability_grants: [
-					{ capability: "profile.read", status: "pending" },
-				],
-				approval: {
-					method: "device_authorization",
-					verification_uri: `${origin}/agent/approve?claim_token=secret-claim`,
-					verification_uri_complete: `${origin}/agent/approve?bearer=secret-complete`,
-					user_code: "PUBLIC-CODE",
-					expires_in: 600,
-					interval: 5,
-				},
-			});
-		}
-		if (url.includes("/agent/status?")) {
-			if (offline) throw new Error("mock network failure");
-			if (throttle)
-				return Response.json(
-					{ error: "slow_down" },
-					{ status: 429, headers: { "retry-after": "30" } },
-				);
-			return Response.json({
-				agent_id: "agent/one",
-				status,
-				mode: "delegated",
-				agent_capability_grants: [
+				delegations: [
 					{
-						capability: "profile.read",
-						status: status === "active" ? "active" : "pending",
+						certificate: {
+							certifier: owner,
+							fields: {},
+							serialNumber: "other",
+							subject: holder,
+							type: DELEGATION_TYPE,
+						},
+						revealTo: SIGMA_KEY,
+						revelationPath: "/api/agents/agent-1/delegations/listed/revelation",
+						serialNumber: "listed",
+						subjectKeyring: {},
+					},
+					{
+						certificate: {
+							certifier: stranger,
+							fields: {},
+							serialNumber: "by-stranger",
+							subject: holder,
+							type: DELEGATION_TYPE,
+						},
+						revealTo: SIGMA_KEY,
+						revelationPath:
+							"/api/agents/agent-1/delegations/by-stranger/revelation",
+						serialNumber: "by-stranger",
+						subjectKeyring: {},
 					},
 				],
 			});
 		}
-		if (url.endsWith("/capability/execute")) {
-			const token = must(
-				new Headers(init?.headers).get("authorization"),
-				"authorization",
-			).slice(7);
-			const parts = token.split(".");
-			const claims = JSON.parse(
-				Buffer.from(must(parts[1], "part"), "base64url").toString(),
-			);
-			expect(claims.aud).toBe(`${issuer}/capability/execute`);
-			expect(claims.capabilities).toEqual(["profile.read"]);
-			expect(
-				verify(
-					null,
-					Buffer.from(`${parts[0]}.${parts[1]}`),
-					createPublicKey({ key: must(publicKey, "publicKey"), format: "jwk" }),
-					Buffer.from(must(parts[2], "part"), "base64url"),
-				),
-			).toBe(true);
-			return Response.json({
-				data: {
-					name: "Example",
-					authorization: `Bearer ${token}`,
-					token,
-					privateKey: { d: "private-secret" },
-				},
-			});
-		}
-		if (url.endsWith("/agent/revoke"))
-			return Response.json({}, { status: revokeOk ? 200 : 500 });
-		if (url.endsWith("/capability/list"))
-			return Response.json({
-				capabilities: config.capabilities,
-				has_more: false,
-			});
-		throw new Error("Unexpected mock URL");
-	}) as typeof fetch);
-	restores.push(() => fetchMock.mockRestore());
-	async function run(...argv: string[]) {
-		const output: string[] = [];
-		const spy = spyOn(process.stdout, "write").mockImplementation((chunk) => {
-			output.push(String(chunk));
-			return true;
-		});
-		try {
-			const args = parseArgs([
-				"agent",
-				...argv,
-				"--json",
-				"--home",
-				home,
-				"--base-url",
-				origin,
-			]);
-			await agentCommand(args, loadConfig(args));
-			return JSON.parse(output.join("")).data;
-		} finally {
-			spy.mockRestore();
-		}
-	}
-	return {
-		home,
-		requests,
-		run,
-		advance: (ms = 5001) => {
-			now += ms;
-		},
-		status: (value: string) => {
-			status = value;
-		},
-		offline: (value: boolean) => {
-			offline = value;
-		},
-		throttle: (value: boolean) => {
-			throttle = value;
-		},
-		revoke: (value: boolean) => {
-			revokeOk = value;
-		},
-		discovery: (value: typeof config) => {
-			discovery = value;
-		},
-	};
-}
-
-test("pending connect persists privately, restart resumes once, execute is scoped and signed, revoke confirmed", async () => {
-	const f = fixture();
-	const pending = await f.run(
-		"connect",
-		"--name",
-		"Test",
-		"--capability",
-		"profile.read",
-	);
-	expect(pending.status).toBe("pending");
-	expect(pending.userCode).toBe("PUBLIC-CODE");
-	expect(pending.verificationUri).toBe(`${origin}/agent/approve`);
-	expect(JSON.stringify(pending)).not.toContain("secret");
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		0,
-	);
-	expect(statSync(join(f.home, "agent-auth")).mode & 0o777).toBe(0o700);
-	for (const file of readdirSync(join(f.home, "agent-auth"))) {
-		expect(file).toMatch(/^[a-f0-9]{64}\.json$/);
-		expect(statSync(join(f.home, "agent-auth", file)).mode & 0o777).toBe(0o600);
-	}
-	await f.run("status", "--agent-id", pending.agentId);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		0,
-	);
-	f.status("active");
-	f.advance();
-	expect((await f.run("status", "--agent-id", pending.agentId)).status).toBe(
-		"active",
-	);
-	expect(
-		f.requests.filter((r) => r.url.endsWith("/agent/register")).length,
-	).toBe(1);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		1,
-	);
-	const args = join(f.home, "args.json");
-	writeFileSync(args, "{}");
-	const result = await f.run(
-		"execute",
-		"--agent-id",
-		pending.agentId,
-		"--capability",
-		"profile.read",
-		"--args-file",
-		args,
-	);
-	expect(result).toEqual({ data: { name: "Example" } });
-	await expect(
-		f.run(
-			"execute",
-			"--agent-id",
-			pending.agentId,
-			"--capability",
-			"write",
-			"--args-file",
-			args,
-		),
-	).rejects.toThrow("not an active requested grant");
-	f.revoke(false);
-	await expect(
-		f.run("disconnect", "--agent-id", pending.agentId),
-	).rejects.toThrow("retained");
-	expect(
-		await agentStore(f.home).storage.getAgentConnection(pending.agentId),
-	).not.toBeNull();
-	f.revoke(true);
-	expect(
-		(await f.run("disconnect", "--agent-id", pending.agentId)).status,
-	).toBe("revoked");
-	expect(
-		await agentStore(f.home).storage.getAgentConnection(pending.agentId),
-	).toBeNull();
-});
-
-for (const status of ["denied", "rejected", "revoked", "expired"]) {
-	test(`resumed status records terminal ${status}`, async () => {
-		const f = fixture();
-		const connection = await f.run(
-			"connect",
-			"--name",
-			"Test",
-			"--capability",
-			"profile.read",
-		);
-		f.status(status);
-		f.advance();
-		expect(
-			(await f.run("status", "--agent-id", connection.agentId)).status,
-		).toBe(status);
-		f.advance();
-		await f.run("status", "--agent-id", connection.agentId);
-		expect(
-			f.requests.filter((r) => r.url.includes("/agent/status")).length,
-		).toBe(1);
+		return undefined;
 	});
-}
-
-test("429 Retry-After survives restart and server expiration is authoritative", async () => {
-	const f = fixture();
-	const connection = await f.run(
-		"connect",
-		"--name",
-		"Test",
-		"--capability",
-		"profile.read",
-	);
-	f.throttle(true);
-	f.advance();
-	const pending = await f.run("status", "--agent-id", connection.agentId);
-	expect(pending.nextPollAt - Date.now()).toBeGreaterThanOrEqual(30000);
-	f.advance();
-	await f.run("status", "--agent-id", connection.agentId);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		1,
-	);
-	f.advance(600000);
-	f.throttle(false);
-	f.status("expired");
-	expect((await f.run("status", "--agent-id", connection.agentId)).status).toBe(
-		"expired",
-	);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		2,
-	);
-});
-
-test("late resume observes approval completed before the local deadline", async () => {
-	const f = fixture();
-	const connection = await f.run(
-		"connect",
-		"--name",
-		"Test",
-		"--capability",
-		"profile.read",
-	);
-	f.status("active");
-	f.advance(600001);
-	expect((await f.run("status", "--agent-id", connection.agentId)).status).toBe(
-		"active",
-	);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		1,
-	);
-	expect(
-		f.requests.filter((r) => r.url.endsWith("/agent/register")).length,
-	).toBe(1);
-});
-
-test("provider origin and credential boundaries reject unsafe discovery before registration", async () => {
-	const f = fixture();
-	f.discovery({
-		...config,
-		endpoints: {
-			...config.endpoints,
-			register: "https://evil.example/register",
-		},
+	const { home, state } = setup(origin);
+	const saved = await withState(origin, state, (draft) => {
+		draft.ownerKey = owner;
 	});
-	await expect(
-		f.run("connect", "--name", "Test", "--capability", "profile.read"),
-	).rejects.toThrow();
-	expect(f.requests.some((r) => r.url.includes("/agent/register"))).toBe(false);
-	expect(() => agentUrl("http://example.com")).toThrow();
-	expect(() => agentUrl("https://user:password@example.com")).toThrow();
-	expect(() =>
-		validateAgentProvider(
-			{ ...config, default_location: "https://evil.example/execute" },
-			origin,
-		),
-	).toThrow();
-	expect(() => validateAgentProvider(config, origin)).not.toThrow();
-});
-
-test("late resume preserves pending and retry timing after network failure", async () => {
-	const f = fixture();
-	const connection = await f.run(
-		"connect",
-		"--name",
-		"Test",
-		"--capability",
-		"profile.read",
-	);
-	f.status("active");
-	f.advance(600001);
-	f.offline(true);
-	await expect(
-		f.run("status", "--agent-id", connection.agentId),
-	).rejects.toThrow("Agent request failed");
-	const pending = await f.run("status", "--agent-id", connection.agentId);
-	expect(pending.status).toBe("pending");
-	expect(pending.nextPollAt).toBeGreaterThan(Date.now());
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		1,
-	);
-	f.offline(false);
-	f.advance();
-	expect((await f.run("status", "--agent-id", connection.agentId)).status).toBe(
-		"active",
-	);
-	expect(f.requests.filter((r) => r.url.includes("/agent/status")).length).toBe(
-		2,
-	);
+	holder = PrivateKey.fromHex(saved.identityPrivateKey)
+		.toPublicKey()
+		.toString();
+	const { output } = await run(origin, home, ["collect", "--state", state]);
+	expect(JSON.parse(output).data.finished).toBe(false);
+	expect(JSON.parse(readFileSync(state, "utf8")).permissions).toEqual([]);
 });

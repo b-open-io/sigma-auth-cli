@@ -768,11 +768,10 @@ Create a Bitcoin (BAP) identity key locally, sign in with Bitcoin-Auth, push
 encrypted bitcoin-backup ciphertext, and register OAuth clients.
 
 Commands:
-  agent capabilities [--json]
-  agent connect --name NAME --capability NAME [--capability NAME] [--json]
-  agent status --agent-id ID [--json]
-  agent execute --agent-id ID --capability NAME --args-file FILE [--json]
-  agent disconnect --agent-id ID [--json]
+  agent connect --name NAME [--scope TOKEN] [--hours N] [--spend-limit SATS] [--owner-key HEX] [--wait SECONDS] [--state FILE]
+  agent status [--state FILE]
+  agent collect [--wait SECONDS] [--owner-key HEX] [--state FILE]
+  agent present --service URL --service-key HEX [--serial SERIAL] [--state FILE]
   identity create    Create Type42 master + first BAP, encrypt, write .bep
   identity info      Decrypt local backup; print public fields
   backup encrypt     Encrypt a BapMasterBackup JSON file to .bep

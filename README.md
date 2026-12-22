@@ -77,36 +77,36 @@ bunx @sigma-auth/cli diagnose last-oauth --pubkey 03a42932… --client-id dropli
 
 Contract: `docs/specs/sigma-cli-v1.md` in [sigma-auth](https://github.com/b-open-io/sigma-auth).
 
-### Delegated agent authorization
+### Agents that start their own connection
+
+An agent connects itself to its owner's Sigma account. It starts the connection
+and the owner approves it on one page, like OAuth.
 
 ```sh
-sigma agent capabilities --json
-sigma agent connect --name "My agent" --capability list_my_identities --capability list_authorized_apps --json
-# Complete the returned verificationUri in your browser, using userCode when provided.
-# Save the returned agentId; connect does not wait for approval.
-sigma agent status --agent-id AGENT_ID --json
-printf '{}\n' > arguments.json
-sigma agent execute --agent-id AGENT_ID --capability list_my_identities --args-file arguments.json --json
-sigma agent disconnect --agent-id AGENT_ID --json
+sigma agent connect --name "Research bot" --scope messages:read --hours 48 --json
+# Prints a link and a short code on stderr. The owner opens the link, checks the
+# code, and approves. Then the owner's wallet signs a permission for the agent.
+sigma agent status --json
+sigma agent collect --wait 600 --json
+sigma agent present --service https://service.example/api --service-key 02ab... --json
 ```
 
-Use capability names from discovery and a JSON object in `arguments.json`.
-Repeat `status` after its `nextPollAt` (Unix milliseconds). It makes at most one
-status request, preserves server throttling across restarts, and reports terminal
-approval states. Reuse the agent ID instead of repeating registration. After a
-failed connect request, do not blindly reconnect: the registration may have
-reached the provider. Retain `SIGMA_HOME` for diagnosis.
+The agent makes its own keys: Ed25519 host and agent keys for Agent Auth and a
+secp256k1 wallet key that is never derived from anyone else's. They live in one
+owner-only file (`SIGMA_HOME/agent/<host>.json`, or `--state FILE`). The CLI
+never holds or asks for the owner's identity key, password or session.
 
-This uses Better Auth Agent Auth via `@auth/agent` 0.6.2, with delegated human
-approval. It is not WorkOS auth.md, RFC 8628 device authorization, or a BRC100
-wallet signer. The CLI never submits human approval or uses browser session
-cookies. Execution requires an active capability explicitly requested at connect.
-Agent and host keys live separately under `SIGMA_HOME/agent-auth`, with private
-atomic files (0600) and directory (0700). Revocation failures retain credentials
-for a retry. Keep this directory private and use one CLI process per SIGMA_HOME
-at a time; the SDK's index updates are not a multi-process transaction.
+- `connect` asks for access (everything it wants goes in the request: `--scope`
+  repeated, `--hours`, `--spend-limit`, `--total-limit`, `--identity`), prints the
+  link, waits, asks again by itself when the link lapses, proves its wallet key,
+  then collects the permission the owner signs. It ends with exit status 6 if the
+  owner approves and never signs; run `collect` after they do.
+- `status` makes one status request. `collect` picks up permissions and reveals
+  their terms to Sigma. `--owner-key HEX` pins the owner wallet key the agent
+  accepts permissions from; without it the first accepted owner is kept.
+- `present` sends a permission Sigma has accepted to another service over
+  BRC-104. It requires the service to prove the key you name, and never pays.
 
-`--base-url` or `SIGMA_AUTH_URL` selects the provider. HTTPS is required except
-explicit localhost HTTP testing; discovery and execution URLs must share the
-provider origin. Redirects are rejected. Approval URL query strings and complete
-claim URLs are omitted from output because they may contain bearer artifacts.
+HTTPS is required (HTTP only on localhost). The approval link must be on the
+server you connected to. Everything the server sends is stripped of control
+characters before it is printed.
