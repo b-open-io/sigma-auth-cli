@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrivateKey } from "@bsv/sdk";
-import { agentCommand, agentOrigin, clean, ownerPrompt } from "../src/agent.ts";
+import { agentCommand, agentOrigin, ownerPrompt } from "../src/agent.ts";
 import { type AgentState, newState, saveState } from "../src/agent-keys.ts";
 import { parseArgs } from "../src/args.ts";
 import { loadConfig } from "../src/config.ts";
+import { clean } from "../src/output.ts";
 
 const servers: ReturnType<typeof Bun.serve>[] = [];
 afterEach(() => {

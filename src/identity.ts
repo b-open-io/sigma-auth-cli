@@ -135,16 +135,28 @@ export async function decryptMaster(
 	ciphertext: string,
 	password: string,
 ): Promise<BapMasterBackup> {
+	let decrypted: Awaited<ReturnType<typeof decryptBackup>>;
+	// The library prints its own low-level failure dump; keep it off the terminal.
+	const { error, warn } = console;
+	console.error = () => undefined;
+	console.warn = () => undefined;
 	try {
-		const decrypted = await decryptBackup(ciphertext, password);
-		if (isType42Backup(decrypted) || isLegacyBackup(decrypted)) {
-			return decrypted;
-		}
-		cryptoFail("decrypted backup is not a master backup");
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "decrypt failed";
-		cryptoFail(message);
+		decrypted = await decryptBackup(ciphertext, password);
+	} catch (failure) {
+		const message = failure instanceof Error ? failure.message : "";
+		cryptoFail(
+			/passphrase|password/i.test(message)
+				? "That password does not open this backup."
+				: "This file is not a Sigma backup, or it is damaged.",
+		);
+	} finally {
+		console.error = error;
+		console.warn = warn;
 	}
+	if (isType42Backup(decrypted) || isLegacyBackup(decrypted)) {
+		return decrypted;
+	}
+	return cryptoFail("decrypted backup is not a master backup");
 }
 
 export function looksLikePlaintextBackup(text: string): boolean {

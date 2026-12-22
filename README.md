@@ -83,8 +83,12 @@ An agent connects itself to its owner's Sigma account. It starts the connection
 and the owner approves it on one page, like OAuth.
 
 ```sh
-sigma agent connect --name "Research bot" --scope messages:read --hours 48 --json
-# Prints a link and a short code on stderr. The owner opens the link, checks the
+sigma agent connect --name "Research bot" --scope messages:read --hours 48 \
+  --owner-key 02ab... --json
+# --owner-key is the owner's wallet identity key (ask the owner). Without it, and
+# with nobody at a terminal, the agent accepts nothing; once approved, run
+# `sigma agent collect --owner-key KEY`. The command prints a link and a short
+# code on stderr. The owner opens the link, checks the
 # code, and approves. Then the owner's wallet signs a permission for the agent.
 sigma agent status --json
 sigma agent collect --wait 600 --json

@@ -9,6 +9,12 @@
 - Update every dependency: @bsv/sdk 4, bitcoin-backup 0.2, bsv-bap 0.3.7, TypeScript 7, @types/bun, Biome 2.6. Drop `@auth/agent`; add `@bsv/auth`.
 - Upgrade the remediated BSV dependencies (thanks to Ty J Everett).
 
+- Folders the CLI creates are private to you; a folder that already exists is left as it is (it no longer fails in `/tmp`).
+- `--force` writes a new file and swaps it in, so a failed write never destroys the old backup.
+- A wrong password, or a file that is not a backup, gets a plain sentence.
+- Server text is stripped of control characters wherever it is printed.
+- A Sigma server that cannot take self-connecting agents yet says so plainly.
+
 ### Unchanged
 
 - Backups are written in the same format as before and existing `.bep` files open. Compatibility tests use the fixtures Sigma uses.

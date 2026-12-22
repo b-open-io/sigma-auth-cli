@@ -20,7 +20,7 @@ import { flag, flagList, type ParsedArgs } from "./args.ts";
 import type { RuntimeConfig } from "./config.ts";
 import { CliError, usage } from "./error.ts";
 import { ensureDir, pathExists } from "./fsutil.ts";
-import { printHuman, printJson } from "./output.ts";
+import { clean, printHuman, printJson } from "./output.ts";
 
 const DELEGATION_TYPE = "30kchAJIGfLxzCNloCJNLI3AtkgA8UbkxlXU2Cj4PpA=";
 const BINDING_PROTOCOL: [2, string] = [2, "sigma agent binding"];
@@ -46,15 +46,6 @@ type Network = (url: string, init?: RequestInit) => Promise<Response>;
 
 function progress(cfg: RuntimeConfig, text: string): void {
 	if (!cfg.quiet) process.stderr.write(`${text}\n`);
-}
-
-/** Control characters, including escapes, that a server could use to rewrite a terminal. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-
-/** Anything the server sent, made safe to print. */
-export function clean(value: unknown): string {
-	return String(value).replace(CONTROL, "?");
 }
 
 function checkedUrl(value: string, what: string, allowPath: boolean): URL {
@@ -213,6 +204,13 @@ async function requestAccess(
 		typeof body.agent_id !== "string" ||
 		typeof body.host_id !== "string"
 	) {
+		if (
+			JSON.stringify(body).includes("Dynamic host registration is disabled")
+		) {
+			agentFail(
+				"This Sigma server does not support agents connecting themselves yet.",
+			);
+		}
 		refused("Registration", response, body);
 	}
 	state.agentId = body.agent_id as string;
@@ -548,7 +546,7 @@ async function knownOwner(
 	if (!isCompressedPublicKey(certifier)) return false;
 	if (!ownerPrompt.interactive()) {
 		agentFail(
-			`Sigma did not say who approved this agent, so the owner's key is unknown. Run again with --owner-key (the owner's wallet identity key). A permission was signed by ${certifier}`,
+			`Sigma did not say who approved this agent, so the owner's key is unknown and nothing was accepted. The approval is done; ask your owner for their wallet identity key and run: sigma agent collect --owner-key <their key>. (A permission was signed by ${certifier}; use that key only if it is your owner's.)`,
 		);
 	}
 	progress(cfg, `A permission was signed by wallet key ${certifier}.`);
