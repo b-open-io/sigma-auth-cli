@@ -1,0 +1,40 @@
+{
+	"type42_multi": {
+		"rootPk": "L4yP5dC2vRj6nGgk9nfxv9VjVoV1EvB1uGQp8uGpgorT5p7YZ863",
+		"ids": "QklFMQJoTvj3lAYpNN93Rs0/1dQYBfWH4/dk8taemCqkWZOiblnLpRZut3naxlaKY3JcebyxKOUrgQ1bDho4olk1P82kQtxk3+auw8MyA4HTOJIQMhH+QO25UsqOalIkgg8wzFVpDibGBvDKWQlGjg/CO7FWaS/68gX7VK9XMpfdeAdk/fcpG1YXSiyMhbGcffUZ0Fckh7RP5vp+Ws8eYRkmniQ1EWp2W5s/QB65IXtr7XrK8PuJ7Lx5sgPr7dqjO/m4qiUSb7EAy5Ahq1BPCIYLrEZrPtgUd4nSRO+kF+zknNB9mJ+yjPFshrHu3LaaNdumunErSvZi+Q1tM+9AQAW5002bZiRfpzeQVwM7cVwlK9qXQWCKi/0SRr3ZnLvDHs2Yvr8Pv+EAF2WYN3kQR2cRXhyll9eUWN+OawudRF1LD+VVEZhIybof/hp3fFIYMFp1hJk/QLi9bKmk4N9yofvalteSy3NukVpwF8Bd0QOnUUStvYzDdnQ64DpgVt+Ms405FSY+FI+x8r5dkjNkm9Daxdj8d+qrEQ8rP+VUGAZzaKnhluByOC7aLtNEgYlDzvdmHS2S4WnUEVKnFUVIhh5MSMfp8XWP2RBWQHTHeqLqnMurIF6ZoPW++DBSkfZeALFp2F3J6NVgTcBqHLuW61e1Ixa3s0FIY+x0J6DlbvWf0dWrXSXxuKlkCW8Kml42a3Svk4HRreMfXkyx1xLHD78wBl0zDW6udXUoRvQ9ndaq2dUMz8QDsJGTCsG50yveon7iDBZgPSqK95dFvcxvF00DZNUXmfp11BO4iXq5nL1/y7tmqmpBFbu3Xxc4OQgG/28C1OUy3FucrE71PdiaeETVyRuczOMxynFy2fcOJXFeJcAF9Q==",
+		"createdAt": "2026-01-01T00:00:00.000Z",
+		"label": "e2e current multi"
+	},
+	"type42_single": {
+		"rootPk": "KzQnmxvgeLcGSXGmbKy9LiY1BVcox81LiQQqnD3966KLkKmQdUnS",
+		"ids": "QklFMQJp9ROR5TlstvwSU39qHP+7bMV/L09lF8c7q8+4KZHrAPsj1MifKaLz+nEVvhZ2no3kd8k3M+iQuXw9ysBStD9/7kpL59F12U4gXnr+f1zwNV9VVX105S9PFzb/f2fOP3EwzJMgCTp3wYPmpuBxxN/fW4OPNmrctJSNSHy/9CNyyDkDfl/+LfrpKwe6LkRDD61eN+5vqLudHAg2GegfEDBCMVu5L9B4cZs0ATtSdRkRG/ra8pAR/uNqEhfiV97dveexCmMNTMNcPAI2SWp7KvZp+vyyyM0LCb7P4xzKI2j+oYYy80iZiJXTjRIh8QW1OFTRQAJe6SzX5WQzphsv/hFS/bCKVgn1pyGeknexxmMX6X2LM8zR9rVAGDLIuncDOLI=",
+		"createdAt": "2026-01-01T00:00:00.000Z",
+		"label": "e2e current single"
+	},
+	"legacy_pre03": {
+		"rootPk": "KxjjUDUsGRJJFHhg4wk6wPLY2S6mRdhbBrSTYmkSQybR6ezopxyY",
+		"ids": "QklFMQLXkYBzmBlALQejFl0g46g4h/mNtO6QPFJkcox9cnvZfaFnSn525RevdASkKiKNsNJ08P1NvmQWlFOaqM3F5FnfqPHKVicZeRgzLW0ugs/W952ngmAE1R6GVK+I8Vj2Yor8WTCZvCzDT+5yZ+vQTAkbHeAXaAHeX0MP0QWyrOx+kI1ZuHv8ZUM9t8Dk24JbvqMCdsi4bci2AJwyfDt0ytaooWPbugX+eyj5RdZXYjhksxzdvn6Os/UAZWVoDompptM4q3CpBng+Cj2nKEUHeMEAQDLKy749G/Sc4Eqhvk0zRRRa3nXfJDBM4uqFDPblo48h66UB6c05J1dfMUl+YjQodWxKZAgz0uzJtg8G/v4buHpX27RVsSUVbrF+nEvH9e0=",
+		"createdAt": "2026-01-01T00:00:00.000Z",
+		"label": "e2e legacy pre-0.3"
+	},
+	"wif": {
+		"wif": "L1aW4aubDFB7yfras2S1mN3bqg9nwySY8nkoLmJebSLD5BWv3ENZ"
+	},
+	"account": {
+		"wif": "L1aW4aubDFB7yfras2S1mN3bqg9nwySY8nkoLmJebSLD5BWv3ENZ",
+		"id": "2DNphag88Y6QUJwBiSqbcy7tj4Ac"
+	},
+	"seed_v1": {
+		"format": "sigma-seed",
+		"version": 1,
+		"mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+		"profiles": [
+			{
+				"index": 0,
+				"bapId": "2DNphag88Y6QUJwBiSqbcy7tj4Ac"
+			}
+		],
+		"nextProfileIndex": 1,
+		"createdAt": 1767225600000
+	}
+}

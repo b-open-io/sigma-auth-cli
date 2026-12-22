@@ -1,6 +1,6 @@
 {
 	"name": "@sigma-auth/cli",
-	"version": "0.0.6",
+	"version": "0.0.7",
 	"description": "Headless Sigma Auth CLI: create a BAP identity locally, sign in with Bitcoin-Auth, diagnose public identities, push encrypted backups, register OAuth clients",
 	"type": "module",
 	"bin": {
@@ -35,14 +35,15 @@
 		"bun": ">=1.1.0"
 	},
 	"dependencies": {
-		"@auth/agent": "0.6.2",
-		"@bsv/sdk": "^2.1.6",
+		"@bsv/auth": "^0.1.9",
+		"@bsv/sdk": "^4.3.0",
 		"bitcoin-auth": "^0.0.8",
-		"bitcoin-backup": "^0.0.13",
-		"bsv-bap": "^0.3.3"
+		"bitcoin-backup": "^0.2.0",
+		"bsv-bap": "^0.3.7"
 	},
 	"devDependencies": {
-		"@types/bun": "latest",
-		"typescript": "^5"
+		"@biomejs/biome": "^2.6.11",
+		"@types/bun": "^1.5.0",
+		"typescript": "^7.1.2"
 	}
 }

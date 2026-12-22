@@ -5,13 +5,11 @@ const BOOL_FLAGS = new Set([
 	"quiet",
 	"force",
 	"help",
-	"signin",
-	"push-backup",
 	"public",
 	"password-stdin",
 ]);
 
-const REPEATABLE = new Set(["redirect-uri", "grant-type", "capability"]);
+const REPEATABLE = new Set(["redirect-uri", "grant-type", "scope"]);
 
 export type ParsedArgs = {
 	positional: string[];

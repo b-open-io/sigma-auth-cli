@@ -1,4 +1,10 @@
-import { chmodSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	readFileSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { ensureDir } from "./fsutil.ts";
 
@@ -97,7 +103,9 @@ export function saveJar(path: string, cookies: Cookie[]): void {
 		"",
 	];
 	for (const cookie of cookies) {
-		const domain = cookie.includeSubdomains ? `.${cookie.domain}` : cookie.domain;
+		const domain = cookie.includeSubdomains
+			? `.${cookie.domain}`
+			: cookie.domain;
 		lines.push(
 			[
 				domain,
@@ -107,17 +115,20 @@ export function saveJar(path: string, cookies: Cookie[]): void {
 				String(cookie.expires),
 				cookie.name,
 				cookie.value,
-			].join("\t")
+			].join("\t"),
 		);
 	}
-	writeFileSync(path, `${lines.join("\n")}\n`, { encoding: "utf8", mode: 0o600 });
+	writeFileSync(path, `${lines.join("\n")}\n`, {
+		encoding: "utf8",
+		mode: 0o600,
+	});
 	chmodSync(path, 0o600);
 }
 
 export function mergeSetCookies(
 	jarPath: string,
 	requestUrl: string,
-	headers: Headers
+	headers: Headers,
 ): Cookie[] {
 	const cookies = loadJar(jarPath);
 	const setCookies =
@@ -132,7 +143,7 @@ export function mergeSetCookies(
 			continue;
 		}
 		const idx = cookies.findIndex(
-			(item) => item.name === parsed.name && item.domain === parsed.domain
+			(item) => item.name === parsed.name && item.domain === parsed.domain,
 		);
 		if (idx >= 0) {
 			cookies[idx] = parsed;
@@ -162,7 +173,7 @@ export function cookieHeaderFor(url: string, cookies: Cookie[]): string {
 			const pathOk =
 				target.pathname === cookie.path ||
 				target.pathname.startsWith(
-					cookie.path.endsWith("/") ? cookie.path : `${cookie.path}/`
+					cookie.path.endsWith("/") ? cookie.path : `${cookie.path}/`,
 				) ||
 				cookie.path === "/";
 			return domainOk && pathOk;

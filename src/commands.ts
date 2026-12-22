@@ -3,9 +3,14 @@ import { getAuthToken } from "bitcoin-auth";
 import type { BapMasterBackup } from "bitcoin-backup";
 import { isLegacyBackup, isType42Backup } from "bitcoin-backup";
 import type { ParsedArgs } from "./args.ts";
-import { boolFlag, flag, flagList } from "./args.ts";
+import { flag, flagList } from "./args.ts";
 import { backupPath, type RuntimeConfig } from "./config.ts";
-import { cookieHeaderFor, deleteJar, loadJar, sessionCookieNames } from "./cookies.ts";
+import {
+	cookieHeaderFor,
+	deleteJar,
+	loadJar,
+	sessionCookieNames,
+} from "./cookies.ts";
 import { CliError, cryptoFail, usage } from "./error.ts";
 import { ensureDir, pathExists, readText, writeSecretFile } from "./fsutil.ts";
 import { createHttp, requestJson, throwHttp } from "./http.ts";
@@ -68,24 +73,6 @@ export async function identityCreate(
 	const out = flag(args, "out") ?? `${cfg.home}/identity.bep`;
 	writeSecretFile(out, encrypted, cfg.force);
 
-	let userId: string | undefined;
-	if (boolFlag(args, "signin") || boolFlag(args, "push-backup")) {
-		const signinArgs: ParsedArgs = {
-			positional: args.positional,
-			flags: { ...args.flags, backup: [out] },
-		};
-		const code = await authSignIn(signinArgs, cfg, false, password);
-		if (code !== 0) {
-			return code;
-		}
-		if (boolFlag(args, "push-backup")) {
-			const pushCode = await backupPush(signinArgs, cfg, false);
-			if (pushCode !== 0) {
-				return pushCode;
-			}
-		}
-	}
-
 	return succeed(
 		cfg,
 		{
@@ -93,7 +80,6 @@ export async function identityCreate(
 			pubkey: created.pubkey,
 			address: created.address,
 			backupPath: out,
-			userId,
 		},
 		`created ${created.bapId}\n${out}`,
 	);
@@ -300,10 +286,19 @@ export async function authSignUp(
 				);
 			}
 			const sessionCookie = cookieHeaderFor(
-				`${cfg.baseUrl}/api/user/bap-ids`, loadJar(client.cookieJar),
+				`${cfg.baseUrl}/api/user/bap-ids`,
+				loadJar(client.cookieJar),
 			);
-			if (!/(?:^|; )(?:__Secure-)?better-auth\.session_token=[^;]+/.test(sessionCookie)) {
-				throw new CliError(6, "enrollment_unverified", "Enrollment did not provide a usable session cookie; no profile registration was attempted");
+			if (
+				!/(?:^|; )(?:__Secure-)?better-auth\.session_token=[^;]+/.test(
+					sessionCookie,
+				)
+			) {
+				throw new CliError(
+					6,
+					"enrollment_unverified",
+					"Enrollment did not provide a usable session cookie; no profile registration was attempted",
+				);
 			}
 
 			const registered = await requestJson(
@@ -510,7 +505,7 @@ export async function oauthRegister(
 	};
 	printWarn(
 		mode(cfg),
-		"DCR client has no memberPubkey; POST /api/auth/oauth2/token will reject this client. Register with --signing-pubkey after auth sign-in to store the member key.",
+		"Registered a public client: use authorization code with PKCE (S256), with no client secret and no X-Auth-Token. For a client that signs its token requests, run auth sign-in, then register with --signing-pubkey, --owner-bap-id and --client-id.",
 	);
 	return succeed(
 		cfg,
@@ -754,18 +749,21 @@ Create a Bitcoin (BAP) identity key locally, sign in with Bitcoin-Auth, push
 encrypted bitcoin-backup ciphertext, and register OAuth clients.
 
 Commands:
-  agent capabilities [--json]
-  agent connect --name NAME --capability NAME [--capability NAME] [--json]
-  agent status --agent-id ID [--json]
-  agent execute --agent-id ID --capability NAME --args-file FILE [--json]
-  agent disconnect --agent-id ID [--json]
+  agent connect --name NAME [--scope TOKEN]... [--hours N] [--spend-limit SATS] [--total-limit SATS]
+                [--identity BAP_ID] [--owner-key HEX] [--wait SECONDS] [--state FILE]
+  agent status [--state FILE]
+  agent collect [--wait SECONDS] [--owner-key HEX] [--state FILE]
+  agent present --service URL --service-key HEX [--serial SERIAL] [--state FILE]
   identity create    Create Type42 master + first BAP, encrypt, write .bep
   identity info      Decrypt local backup; print public fields
   backup encrypt     Encrypt a BapMasterBackup JSON file to .bep
   auth sign-in       Sign in to an enrolled BAP identity; save cookies
   auth sign-up       Explicitly enroll an agent-owned Type42 identity
   backup push        POST ciphertext with session; never decrypt
-  oauth register     Register an OAuth client (session path or DCR)
+  oauth register --name NAME --redirect-uri URI [--redirect-uri URI]...
+                     [--grant-type TYPE]... Register a public client (RFC 7591)
+                     [--signing-pubkey HEX --owner-bap-id ID --client-id ID]
+                                        Register a client that signs its token requests (needs auth sign-in)
   doctor             Non-interactive health check
   diagnose bap       Public BAP profile (+ --pubkey registered-list check)
   diagnose identities  GET /api/user/bap-ids [--pubkey]
@@ -775,7 +773,9 @@ Commands:
 Global flags:
   --base-url <url>   SIGMA_AUTH_URL (default https://auth.sigmaidentity.com)
   --home <dir>       SIGMA_HOME (default ~/.sigma)
-  --cookie-jar <path>
+  --cookie-jar <path>  SIGMA_COOKIE_JAR (default <home>/cookies.txt)
+  --timeout <ms>     Request deadline (default 10000)
+  --force            Replace a file that already exists (the new file is written first)
   --json             Machine output
   --quiet
   -h, --help

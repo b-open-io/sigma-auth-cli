@@ -7,7 +7,7 @@ export class CliError extends Error {
 		exitCode: number,
 		code: string,
 		message: string,
-		status?: number
+		status?: number,
 	) {
 		super(message);
 		this.name = "CliError";

@@ -32,9 +32,10 @@ failures stop enrollment. Unknown request outcomes are not retried automatically
 inspect server state before retrying. Neither signup nor backup upload funds a
 wallet or authorizes a sponsor.
 
-`auth sign-in` only signs in to an existing identity. `identity create --signin`
-and `--push-backup` retain that meaning; they never silently enroll a fresh key.
-Use the explicit sequence above for a new agent-owned identity.
+`identity create` always makes a new key, which Sigma does not know yet, so it
+has no sign-in or upload options. Use the sequence above: create, `auth sign-up`,
+then `backup push`. `auth sign-in` only signs in to an identity that is already
+enrolled.
 
 This command requires authorization to create the agent's account. It is not a
 phone approval or a human identity claim. Human-owned signup stays in Sigma's
@@ -45,20 +46,24 @@ BRC-100 wallet enrollment is not supported by this command.
 
 ## Commands
 
-| Command | Job |
-| --- | --- |
-| `sigma identity create` | Mint a Type42 `rootPk` + first BAP, encrypt `.bep` |
-| `sigma identity info` | Public fields from a local backup |
-| `sigma backup encrypt` | JSON → `.bep` |
-| `sigma auth sign-in` | Existing-profile Bitcoin-Auth; cookie jar; no profile mutation |
-| `sigma auth sign-up` | Explicit agent-owned Type42 enrollment and exact mapping verification |
-| `sigma backup push` | POST ciphertext only |
-| `sigma oauth register` | Session `/api/oauth-clients` or RFC 7591 DCR |
-| `sigma doctor` | Env, files, RFC 8414, session |
-| `sigma diagnose bap` | Public BAP profile; optional `--pubkey` registered-list check |
-| `sigma diagnose identities` | `GET /api/user/bap-ids` (`--pubkey` or session cookie) |
-| `sigma diagnose last-oauth` | Last selected BAP for `--pubkey` `--client-id` |
-| `sigma diagnose client` | Public OAuth client metadata |
+| Command                     | Job                                                                   |
+| --------------------------- | --------------------------------------------------------------------- |
+| `sigma agent connect`       | The agent asks its owner for access, then collects the permission     |
+| `sigma agent status`        | One status request for the connection                                 |
+| `sigma agent collect`       | Pick up permissions the owner has signed                              |
+| `sigma agent present`       | Show a permission to a service over BRC-104                           |
+| `sigma identity create`     | Mint a Type42 `rootPk` + first BAP, encrypt `.bep`                    |
+| `sigma identity info`       | Public fields from a local backup                                     |
+| `sigma backup encrypt`      | JSON → `.bep`                                                         |
+| `sigma auth sign-in`        | Existing-profile Bitcoin-Auth; cookie jar; no profile mutation        |
+| `sigma auth sign-up`        | Explicit agent-owned Type42 enrollment and exact mapping verification |
+| `sigma backup push`         | POST ciphertext only                                                  |
+| `sigma oauth register`      | Session `/api/oauth-clients` or RFC 7591 DCR                          |
+| `sigma doctor`              | Env, files, RFC 8414, session                                         |
+| `sigma diagnose bap`        | Public BAP profile; optional `--pubkey` registered-list check         |
+| `sigma diagnose identities` | `GET /api/user/bap-ids` (`--pubkey` or session cookie)                |
+| `sigma diagnose last-oauth` | Last selected BAP for `--pubkey` `--client-id`                        |
+| `sigma diagnose client`     | Public OAuth client metadata                                          |
 
 Password sources (exactly one): `--password-file`, `--password-stdin`, or `SIGMA_BACKUP_PASSWORD`. `--password` on argv is rejected.
 
@@ -67,47 +72,73 @@ Password sources (exactly one): `--password-file`, `--password-stdin`, or `SIGMA
 Public HTTP lookups against `https://auth.sigmaidentity.com`. Use these when a Sigma login shows the wrong faucet, a profile 404s, or last-selected identity looks stuck.
 
 ```bash
-bunx @sigma-auth/cli diagnose bap --bap-id 3QpdyNb9HScYmWEyfqtRQbKzwyf --json
-bunx @sigma-auth/cli diagnose bap --bap-id 33mGVYzkGE9XMbu346XkUaMHyzwV --pubkey 03a42932… --json
-bunx @sigma-auth/cli diagnose identities --pubkey 03a42932… --json
-bunx @sigma-auth/cli diagnose last-oauth --pubkey 03a42932… --client-id droplit --json
+bunx @sigma-auth/cli diagnose bap --bap-id <BAP_ID> --json
+bunx @sigma-auth/cli diagnose bap --bap-id <BAP_ID> --pubkey <PUBKEY_HEX> --json
+bunx @sigma-auth/cli diagnose identities --pubkey <PUBKEY_HEX> --json
+bunx @sigma-auth/cli diagnose last-oauth --pubkey <PUBKEY_HEX> --client-id <CLIENT_ID> --json
 ```
 
 `diagnose bap` treats a profile 404 as a successful diagnosis (`found: false`), not a command failure.
 
-Contract: `docs/specs/sigma-cli-v1.md` in [sigma-auth](https://github.com/b-open-io/sigma-auth).
+## Exit status
 
+| Code | Meaning                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------- |
+| 0    | Done                                                                                                 |
+| 1    | Usage, settings, connection, `doctor` failure, an agent refusal, or any other 4xx                    |
+| 2    | Sigma answered 401 or 403                                                                            |
+| 3    | Sigma answered 404                                                                                   |
+| 4    | Sigma answered 409                                                                                   |
+| 5    | Sigma answered 429                                                                                   |
+| 6    | Sigma answered 5xx, enrollment was not confirmed, or the owner approved but no permission was signed |
+| 7    | A password or backup problem                                                                         |
 
-### Delegated agent authorization
+### Agents that start their own connection
+
+An agent connects itself to its owner's Sigma account. It starts the connection
+and the owner approves it on one page, like OAuth.
+
+This needs a Sigma server that lets agents connect themselves. Until yours does, `agent connect` stops and says so.
 
 ```sh
-sigma agent capabilities --json
-sigma agent connect --name "My agent" --capability list_my_identities --capability list_authorized_apps --json
-# Complete the returned verificationUri in your browser, using userCode when provided.
-# Save the returned agentId; connect does not wait for approval.
-sigma agent status --agent-id AGENT_ID --json
-printf '{}\n' > arguments.json
-sigma agent execute --agent-id AGENT_ID --capability list_my_identities --args-file arguments.json --json
-sigma agent disconnect --agent-id AGENT_ID --json
+# Prints a link and a short code on stderr, then waits. The owner opens the
+# link, checks the code and approves; then the owner's wallet signs a permission.
+sigma agent connect --name "Research bot" --scope messages:read --hours 48 \
+  --owner-key <OWNER_WALLET_KEY_HEX> --json
+sigma agent status --json
+# Only if connect ended before the permission arrived:
+sigma agent collect --wait 600 --json
+sigma agent present --service https://service.example/api \
+  --service-key <SERVICE_KEY_HEX> --json
 ```
 
-Use capability names from discovery and a JSON object in `arguments.json`.
-Repeat `status` after its `nextPollAt` (Unix milliseconds). It makes at most one
-status request, preserves server throttling across restarts, and reports terminal
-approval states. Reuse the agent ID instead of repeating registration. After a
-failed connect request, do not blindly reconnect: the registration may have
-reached the provider. Retain `SIGMA_HOME` for diagnosis.
+`--owner-key` is the owner's wallet identity key: ask the owner for it.
 
-This uses Better Auth Agent Auth via `@auth/agent` 0.6.2, with delegated human
-approval. It is not WorkOS auth.md, RFC 8628 device authorization, or a BRC100
-wallet signer. The CLI never submits human approval or uses browser session
-cookies. Execution requires an active capability explicitly requested at connect.
-Agent and host keys live separately under `SIGMA_HOME/agent-auth`, with private
-atomic files (0600) and directory (0700). Revocation failures retain credentials
-for a retry. Keep this directory private and use one CLI process per SIGMA_HOME
-at a time; the SDK's index updates are not a multi-process transaction.
+The agent makes its own keys: Ed25519 host and agent keys for Agent Auth and a
+secp256k1 wallet key that is never derived from anyone else's. They live in one
+owner-only file (`SIGMA_HOME/agent/<host>-<16 hex characters>.json`, or `--state FILE`). The
+agent commands never hold or ask for the owner's private key, password or
+session.
 
-`--base-url` or `SIGMA_AUTH_URL` selects the provider. HTTPS is required except
-explicit localhost HTTP testing; discovery and execution URLs must share the
-provider origin. Redirects are rejected. Approval URL query strings and complete
-claim URLs are omitted from output because they may contain bearer artifacts.
+- `connect` asks for access (everything it wants goes in the request: `--scope`
+  repeated, `--hours`, `--spend-limit`, `--total-limit`, `--identity`), prints the
+  link, waits, asks again by itself when the link lapses, proves its wallet key,
+  then collects the permission the owner signs. It ends with exit status 6 if the
+  owner approves and never signs; run `collect` after they do.
+- `status` makes one status request. `collect` picks up permissions and reveals
+  their terms to Sigma. The agent accepts permissions only from its owner's
+  wallet key. That key comes from `--owner-key HEX`, from the approval status
+  during `connect` if the server sends it, or from your confirmation at a
+  terminal. It is saved before anything else is asked of the
+  network, and with none of these nothing is accepted. Each stored permission is
+  checked again before it is revealed or presented.
+- `collect` looks once unless you pass `--wait`, and exits 0 even when nothing
+  arrived: read `finished` in the JSON.
+- `present` sends a permission Sigma has accepted to another service over
+  BRC-104. It requires the service to prove the key you name, and never pays.
+  It exits 0 whatever the service answers: read `status` in the JSON.
+
+HTTPS is required (HTTP only on localhost). The approval link must be on the
+server you connected to. Control characters in anything the server sends are
+replaced with `?` in plain output, errors and `--json` (line breaks and tabs
+stay). `--quiet` still prints the approval link and code.

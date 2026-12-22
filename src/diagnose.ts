@@ -3,13 +3,17 @@ import { flag } from "./args.ts";
 import type { RuntimeConfig } from "./config.ts";
 import { usage } from "./error.ts";
 import { createHttp, requestJson, throwHttp } from "./http.ts";
-import { printHuman, printJson, type OutputMode } from "./output.ts";
+import { type OutputMode, printHuman, printJson } from "./output.ts";
 
 function mode(cfg: RuntimeConfig): OutputMode {
 	return { json: cfg.json, quiet: cfg.quiet };
 }
 
-function succeed(cfg: RuntimeConfig, data: Record<string, unknown>, human: string): number {
+function succeed(
+	cfg: RuntimeConfig,
+	data: Record<string, unknown>,
+	human: string,
+): number {
 	if (cfg.json) {
 		printJson(true, data);
 	} else {
@@ -19,10 +23,15 @@ function succeed(cfg: RuntimeConfig, data: Record<string, unknown>, human: strin
 }
 
 function record(json: unknown): Record<string, unknown> {
-	return json && typeof json === "object" ? (json as Record<string, unknown>) : {};
+	return json && typeof json === "object"
+		? (json as Record<string, unknown>)
+		: {};
 }
 
-export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise<number> {
+export async function diagnoseBap(
+	args: ParsedArgs,
+	cfg: RuntimeConfig,
+): Promise<number> {
 	const bapId = flag(args, "bap-id");
 	if (!bapId) {
 		usage("--bap-id is required");
@@ -32,19 +41,22 @@ export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise
 	const profileRes = await requestJson(
 		client,
 		"GET",
-		`/api/bap/profile?bapId=${encodeURIComponent(bapId)}`
+		`/api/bap/profile?bapId=${encodeURIComponent(bapId)}`,
 	);
-	if (profileRes.status >= 500) {
+	if (profileRes.status >= 400 && profileRes.status !== 404) {
 		throwHttp(
 			"/api/bap/profile",
 			profileRes.status,
 			profileRes.json,
 			profileRes.text,
-			profileRes.headers
+			profileRes.headers,
 		);
 	}
-	const found = profileRes.status === 200 && record(profileRes.json).status === "OK";
-	const profile = found ? record(profileRes.json).result ?? record(profileRes.json) : null;
+	const found =
+		profileRes.status === 200 && record(profileRes.json).status === "OK";
+	const profile = found
+		? (record(profileRes.json).result ?? record(profileRes.json))
+		: null;
 
 	let registeredToPubkey: boolean | null = null;
 	let identities: unknown[] | undefined;
@@ -52,7 +64,7 @@ export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise
 		const listRes = await requestJson(
 			client,
 			"GET",
-			`/api/user/bap-ids?pubkey=${encodeURIComponent(pubkey)}`
+			`/api/user/bap-ids?pubkey=${encodeURIComponent(pubkey)}`,
 		);
 		if (listRes.status >= 400) {
 			throwHttp(
@@ -60,14 +72,16 @@ export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise
 				listRes.status,
 				listRes.json,
 				listRes.text,
-				listRes.headers
+				listRes.headers,
 			);
 		}
 		const bapIds = record(listRes.json).bapIds;
 		identities = Array.isArray(bapIds) ? bapIds : [];
 		registeredToPubkey = identities.some((row) => {
 			const item = record(row);
-			return item.identity_key === bapId || item.id === bapId || item.bapId === bapId;
+			return (
+				item.identity_key === bapId || item.id === bapId || item.bapId === bapId
+			);
 		});
 	}
 
@@ -77,13 +91,16 @@ export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise
 	} else if (registeredToPubkey === true && !found) {
 		hint = "registered to this pubkey but no published BAP profile";
 	} else if (registeredToPubkey === false && found) {
-		hint = "published profile exists but this BAP is not in this pubkey's registered list";
+		hint =
+			"published profile exists but this BAP is not in this pubkey's registered list";
 	} else if (registeredToPubkey === false && !found) {
-		hint = "not in this pubkey's registered list and no published BAP profile (typical leftover HD identity)";
+		hint =
+			"not in this pubkey's registered list and no published BAP profile (typical leftover HD identity)";
 	} else if (found) {
 		hint = "published BAP profile found";
 	} else {
-		hint = "no published BAP profile (404). Pass --pubkey to also check GET /api/user/bap-ids";
+		hint =
+			"no published BAP profile (404). Pass --pubkey to also check GET /api/user/bap-ids";
 	}
 
 	const data: Record<string, unknown> = {
@@ -109,7 +126,7 @@ export async function diagnoseBap(args: ParsedArgs, cfg: RuntimeConfig): Promise
 
 export async function diagnoseIdentities(
 	args: ParsedArgs,
-	cfg: RuntimeConfig
+	cfg: RuntimeConfig,
 ): Promise<number> {
 	const pubkey = flag(args, "pubkey");
 	const client = createHttp(cfg);
@@ -136,13 +153,13 @@ export async function diagnoseIdentities(
 	return succeed(
 		cfg,
 		{ pubkey: pubkey ?? null, count: list.length, bapIds: list },
-		names || "(none)"
+		names || "(none)",
 	);
 }
 
 export async function diagnoseLastOauth(
 	args: ParsedArgs,
-	cfg: RuntimeConfig
+	cfg: RuntimeConfig,
 ): Promise<number> {
 	const pubkey = flag(args, "pubkey");
 	const clientId = flag(args, "client-id");
@@ -159,13 +176,13 @@ export async function diagnoseLastOauth(
 	return succeed(
 		cfg,
 		{ pubkey, clientId, lastSelectedBapId },
-		typeof lastSelectedBapId === "string" ? lastSelectedBapId : "(none)"
+		typeof lastSelectedBapId === "string" ? lastSelectedBapId : "(none)",
 	);
 }
 
 export async function diagnoseClient(
 	args: ParsedArgs,
-	cfg: RuntimeConfig
+	cfg: RuntimeConfig,
 ): Promise<number> {
 	const clientId = flag(args, "client-id");
 	if (!clientId) {
@@ -186,6 +203,6 @@ export async function diagnoseClient(
 	return succeed(
 		cfg,
 		{ clientId, client: first },
-		`${String(first.clientId ?? clientId)}  ${String(first.name ?? "")}`
+		`${String(first.clientId ?? clientId)}  ${String(first.name ?? "")}`,
 	);
 }
