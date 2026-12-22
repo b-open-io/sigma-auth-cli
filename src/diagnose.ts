@@ -161,21 +161,21 @@ export async function diagnoseLastOauth(
 	args: ParsedArgs,
 	cfg: RuntimeConfig,
 ): Promise<number> {
-	const pubkey = flag(args, "pubkey");
 	const clientId = flag(args, "client-id");
-	if (!pubkey || !clientId) {
-		usage("--pubkey and --client-id are required");
+	if (!clientId) {
+		usage("--client-id is required (run auth sign-in first)");
 	}
+	// Sigma answers this only for the signed-in person, so it needs the session.
 	const client = createHttp(cfg);
-	const path = `/api/user/last-oauth-identity?pubkey=${encodeURIComponent(pubkey)}&clientId=${encodeURIComponent(clientId)}`;
-	const result = await requestJson(client, "GET", path);
+	const path = `/api/user/last-oauth-identity?clientId=${encodeURIComponent(clientId)}`;
+	const result = await requestJson(client, "GET", path, { withCookies: true });
 	if (result.status >= 400) {
 		throwHttp(path, result.status, result.json, result.text, result.headers);
 	}
 	const lastSelectedBapId = record(result.json).lastSelectedBapId ?? null;
 	return succeed(
 		cfg,
-		{ pubkey, clientId, lastSelectedBapId },
+		{ clientId, lastSelectedBapId },
 		typeof lastSelectedBapId === "string" ? lastSelectedBapId : "(none)",
 	);
 }

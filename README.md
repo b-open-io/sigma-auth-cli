@@ -62,7 +62,7 @@ BRC-100 wallet enrollment is not supported by this command.
 | `sigma doctor`              | Env, files, RFC 8414, session                                         |
 | `sigma diagnose bap`        | Public BAP profile; optional `--pubkey` registered-list check         |
 | `sigma diagnose identities` | `GET /api/user/bap-ids` (`--pubkey` or session cookie)                |
-| `sigma diagnose last-oauth` | Last selected BAP for `--pubkey` `--client-id`                        |
+| `sigma diagnose last-oauth` | Your last selected BAP for `--client-id` (needs `auth sign-in`)       |
 | `sigma diagnose client`     | Public OAuth client metadata                                          |
 
 Password sources (exactly one): `--password-file`, `--password-stdin`, or `SIGMA_BACKUP_PASSWORD`. `--password` on argv is rejected.
@@ -75,7 +75,12 @@ Public HTTP lookups against `https://auth.sigmaidentity.com`. Use these when a S
 bunx @sigma-auth/cli diagnose bap --bap-id <BAP_ID> --json
 bunx @sigma-auth/cli diagnose bap --bap-id <BAP_ID> --pubkey <PUBKEY_HEX> --json
 bunx @sigma-auth/cli diagnose identities --pubkey <PUBKEY_HEX> --json
-bunx @sigma-auth/cli diagnose last-oauth --pubkey <PUBKEY_HEX> --client-id <CLIENT_ID> --json
+```
+
+`diagnose last-oauth` answers only for the signed-in person, so run `auth sign-in` first:
+
+```bash
+bunx @sigma-auth/cli diagnose last-oauth --client-id <CLIENT_ID> --json
 ```
 
 `diagnose bap` treats a profile 404 as a successful diagnosis (`found: false`), not a command failure.

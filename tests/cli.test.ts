@@ -733,15 +733,10 @@ describe("diagnose", () => {
 		}
 	});
 
-	test("diagnose last-oauth requires both flags", async () => {
-		const { code, stderr } = await capture([
-			"diagnose",
-			"last-oauth",
-			"--pubkey",
-			"03aaaa",
-		]);
+	test("diagnose last-oauth needs a client id", async () => {
+		const { code, stderr } = await capture(["diagnose", "last-oauth"]);
 		expect(code).toBe(1);
-		expect(stderr).toContain("--pubkey and --client-id are required");
+		expect(stderr).toContain("--client-id is required");
 	});
 });
 
