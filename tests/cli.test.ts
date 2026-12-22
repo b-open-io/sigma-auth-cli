@@ -8,8 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseAuthToken, verifyAuthToken } from "bitcoin-auth";
 import { HD, Mnemonic, PrivateKey } from "@bsv/sdk";
+import { parseAuthToken, verifyAuthToken } from "bitcoin-auth";
 import { decryptBackup, isType42Backup } from "bitcoin-backup";
 import {
 	bapFromBackup,
@@ -20,6 +20,11 @@ import {
 	publicFields,
 } from "../src/identity.ts";
 import { run } from "../src/index.ts";
+
+function must<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) throw new Error(`missing ${what}`);
+	return value;
+}
 
 const PASSWORD = "correct-horse";
 
@@ -468,17 +473,17 @@ describe("auth sign-in HTTP", () => {
 			expect(headers.get("x-auth-token")).toBeTruthy();
 			expect(calls[0]?.init?.body).toContain("bapId");
 			expect(calls).toHaveLength(1);
-			const token = headers.get("x-auth-token")!;
+			const token = must(headers.get("x-auth-token"), "x-auth-token");
 			expect(
 				verifyAuthToken(token, {
-					timestamp: parseAuthToken(token)!.timestamp,
+					timestamp: must(parseAuthToken(token), "token").timestamp,
 					requestPath: "/api/auth/sign-in/sigma",
 					body: String(calls[0]?.init?.body),
 				}),
 			).toBe(true);
 			expect(
 				verifyAuthToken(token, {
-					timestamp: parseAuthToken(token)!.timestamp,
+					timestamp: must(parseAuthToken(token), "token").timestamp,
 					requestPath: "/api/auth/sign-in/sigma",
 					body: '{"bapId":"changed"}',
 				}),
@@ -915,9 +920,13 @@ describe("explicit identity enrollment", () => {
 				if (route === "/api/auth/sign-in/sigma") {
 					loginCount++;
 					expect(
-						verifyAuthToken(headers.get("x-auth-token")!, {
-							timestamp: parseAuthToken(headers.get("x-auth-token")!)!
-								.timestamp,
+						verifyAuthToken(must(headers.get("x-auth-token"), "x-auth-token"), {
+							timestamp: must(
+								parseAuthToken(
+									must(headers.get("x-auth-token"), "x-auth-token"),
+								),
+								"token",
+							).timestamp,
 							requestPath: route,
 							body,
 						}),
@@ -936,26 +945,29 @@ describe("explicit identity enrollment", () => {
 					);
 				}
 				if (route === "/api/auth/sign-up/sigma") {
-					const token = headers.get("x-auth-token")!;
-					const proof = headers.get("x-sigma-enrollment-proof")!;
+					const token = must(headers.get("x-auth-token"), "x-auth-token");
+					const proof = must(
+						headers.get("x-sigma-enrollment-proof"),
+						"x-sigma-enrollment-proof",
+					);
 					expect(parseAuthToken(token)?.pubkey).toBe(member.pubkey);
 					expect(parseAuthToken(proof)?.pubkey).toBe(member.pubkey);
 					expect(
 						verifyAuthToken(token, {
-							timestamp: parseAuthToken(token)!.timestamp,
+							timestamp: must(parseAuthToken(token), "token").timestamp,
 							requestPath: "/api/auth/sign-in/sigma",
 						}),
 					).toBe(true);
 					expect(
 						verifyAuthToken(proof, {
-							timestamp: parseAuthToken(proof)!.timestamp,
+							timestamp: must(parseAuthToken(proof), "token").timestamp,
 							requestPath: route,
 							body,
 						}),
 					).toBe(true);
 					expect(
 						verifyAuthToken(proof, {
-							timestamp: parseAuthToken(proof)!.timestamp,
+							timestamp: must(parseAuthToken(proof), "token").timestamp,
 							requestPath: route,
 							body: JSON.stringify({ bapId: "changed", intent: "sign-up" }),
 						}),
@@ -1037,67 +1049,114 @@ describe("explicit identity enrollment", () => {
 });
 
 for (const scenario of ["missing-cookie", "partial-retry"] as const) {
- test(`enrollment ${scenario} never registers using a previous session`, async () => {
-  const dir = tmp();
-  const path = join(dir, "identity.bep");
-  const created = createMasterBackup("agent");
-  const member = memberWif(created.backup);
-  writeFileSync(path, await encryptMaster(created.backup, PASSWORD), { mode: 0o600 });
-  const jar = join(dir, "cookies.txt");
-  writeFileSync(jar, "staging.sigmaidentity.com\tFALSE\t/\tTRUE\t0\tbetter-auth.session_token\tunrelated\n", { mode: 0o600 });
-  const original = globalThis.fetch;
-  const routes: string[] = [];
-  let enrolled = false;
-  let registered = false;
-  let registrations = 0;
-  let enrollments = 0;
-  const ok = (body: unknown, session?: string) => new Response(JSON.stringify(body), {
-   headers: session ? { "set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly` } : {},
-  });
-  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-   const route = new URL(String(input)).pathname;
-   routes.push(route);
-   const cookie = new Headers(init?.headers).get("cookie");
-   expect(cookie ?? "").not.toContain("unrelated");
-   if (route === "/api/auth/sign-in/sigma") {
-    return registered ? ok({ ok: true }, "verified") : new Response(JSON.stringify({ code: "RESTORE_PROFILE_NOT_FOUND" }), { status: 403 });
-   }
-   if (route === "/api/auth/sign-up/sigma") {
-    enrollments++;
-    enrolled = true;
-    return ok({ user: { id: "same-owner", pubkey: member.pubkey } }, scenario === "missing-cookie" ? undefined : "new-owner-session");
-   }
-   if (route === "/api/user/bap-ids") {
-    registrations++;
-    expect(enrolled).toBe(true);
-    expect(cookie).toContain("session_token=new-owner-session");
-    if (registrations === 1) return new Response(JSON.stringify({ error: "temporary registration failure" }), { status: 500 });
-    registered = true;
-    return ok({ bapId: { bap_id: member.bapId, user_id: "same-owner", account_pubkey: member.pubkey, counter: null } });
-   }
-   if (route === "/api/auth/sign-out") return ok({ success: true });
-   throw new Error(`Unexpected ${route}`);
-  }) as typeof fetch;
-  const args = ["auth", "sign-up", "--backup", path, "--home", dir, "--base-url", "https://staging.sigmaidentity.com", "--json"];
-  try {
-   const first = await capture(args, { SIGMA_BACKUP_PASSWORD: PASSWORD });
-   expect(first.code).not.toBe(0);
-   expect(enrollments).toBe(1);
-   expect(existsSync(jar)).toBe(false);
-   if (scenario === "missing-cookie") {
-    expect(registrations).toBe(0);
-    expect(routes).not.toContain("/api/user/bap-ids");
-   } else {
-    expect(registrations).toBe(1);
-    const retry = await capture(args, { SIGMA_BACKUP_PASSWORD: PASSWORD });
-    expect(retry.code).toBe(0);
-    expect(enrollments).toBe(2);
-    expect(registrations).toBe(2);
-    const repeated = await capture(args, { SIGMA_BACKUP_PASSWORD: PASSWORD });
-    expect(repeated.code).toBe(0);
-    expect(enrollments).toBe(2);
-    expect(registrations).toBe(2);
-   }
-  } finally { globalThis.fetch = original; }
- }, 30_000);
+	test(`enrollment ${scenario} never registers using a previous session`, async () => {
+		const dir = tmp();
+		const path = join(dir, "identity.bep");
+		const created = createMasterBackup("agent");
+		const member = memberWif(created.backup);
+		writeFileSync(path, await encryptMaster(created.backup, PASSWORD), {
+			mode: 0o600,
+		});
+		const jar = join(dir, "cookies.txt");
+		writeFileSync(
+			jar,
+			"staging.sigmaidentity.com\tFALSE\t/\tTRUE\t0\tbetter-auth.session_token\tunrelated\n",
+			{ mode: 0o600 },
+		);
+		const original = globalThis.fetch;
+		const routes: string[] = [];
+		let enrolled = false;
+		let registered = false;
+		let registrations = 0;
+		let enrollments = 0;
+		const ok = (body: unknown, session?: string) =>
+			new Response(JSON.stringify(body), {
+				headers: session
+					? {
+							"set-cookie": `better-auth.session_token=${session}; Path=/; HttpOnly`,
+						}
+					: {},
+			});
+		globalThis.fetch = (async (
+			input: Parameters<typeof fetch>[0],
+			init?: RequestInit,
+		) => {
+			const route = new URL(String(input)).pathname;
+			routes.push(route);
+			const cookie = new Headers(init?.headers).get("cookie");
+			expect(cookie ?? "").not.toContain("unrelated");
+			if (route === "/api/auth/sign-in/sigma") {
+				return registered
+					? ok({ ok: true }, "verified")
+					: new Response(
+							JSON.stringify({ code: "RESTORE_PROFILE_NOT_FOUND" }),
+							{ status: 403 },
+						);
+			}
+			if (route === "/api/auth/sign-up/sigma") {
+				enrollments++;
+				enrolled = true;
+				return ok(
+					{ user: { id: "same-owner", pubkey: member.pubkey } },
+					scenario === "missing-cookie" ? undefined : "new-owner-session",
+				);
+			}
+			if (route === "/api/user/bap-ids") {
+				registrations++;
+				expect(enrolled).toBe(true);
+				expect(cookie).toContain("session_token=new-owner-session");
+				if (registrations === 1)
+					return new Response(
+						JSON.stringify({ error: "temporary registration failure" }),
+						{ status: 500 },
+					);
+				registered = true;
+				return ok({
+					bapId: {
+						bap_id: member.bapId,
+						user_id: "same-owner",
+						account_pubkey: member.pubkey,
+						counter: null,
+					},
+				});
+			}
+			if (route === "/api/auth/sign-out") return ok({ success: true });
+			throw new Error(`Unexpected ${route}`);
+		}) as typeof fetch;
+		const args = [
+			"auth",
+			"sign-up",
+			"--backup",
+			path,
+			"--home",
+			dir,
+			"--base-url",
+			"https://staging.sigmaidentity.com",
+			"--json",
+		];
+		try {
+			const first = await capture(args, { SIGMA_BACKUP_PASSWORD: PASSWORD });
+			expect(first.code).not.toBe(0);
+			expect(enrollments).toBe(1);
+			expect(existsSync(jar)).toBe(false);
+			if (scenario === "missing-cookie") {
+				expect(registrations).toBe(0);
+				expect(routes).not.toContain("/api/user/bap-ids");
+			} else {
+				expect(registrations).toBe(1);
+				const retry = await capture(args, { SIGMA_BACKUP_PASSWORD: PASSWORD });
+				expect(retry.code).toBe(0);
+				expect(enrollments).toBe(2);
+				expect(registrations).toBe(2);
+				const repeated = await capture(args, {
+					SIGMA_BACKUP_PASSWORD: PASSWORD,
+				});
+				expect(repeated.code).toBe(0);
+				expect(enrollments).toBe(2);
+				expect(registrations).toBe(2);
+			}
+		} finally {
+			globalThis.fetch = original;
+		}
+	}, 30_000);
 }

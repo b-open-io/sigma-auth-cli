@@ -17,7 +17,7 @@ export function ensureDir(path: string, mode = 0o700): void {
 export function writeSecretFile(
 	path: string,
 	contents: string,
-	force: boolean
+	force: boolean,
 ): void {
 	if (existsSync(path) && !force) {
 		usage(`refusing to overwrite ${path} (pass --force)`);

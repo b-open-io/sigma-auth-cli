@@ -13,7 +13,8 @@ import { cryptoFail } from "./error.ts";
 const SALT_LENGTH_BYTES = 16;
 const IV_LENGTH_BYTES = 12;
 const AES_GCM_TAG_BYTES = 16;
-const MIN_ENVELOPE_BYTES = SALT_LENGTH_BYTES + IV_LENGTH_BYTES + AES_GCM_TAG_BYTES;
+const MIN_ENVELOPE_BYTES =
+	SALT_LENGTH_BYTES + IV_LENGTH_BYTES + AES_GCM_TAG_BYTES;
 
 export type PublicIdentity = {
 	bapId: string;
@@ -48,7 +49,9 @@ export function createMasterBackup(label: string): {
 	};
 }
 
-export function bapFromBackup(backup: BapMasterBackup): InstanceType<typeof BAP> {
+export function bapFromBackup(
+	backup: BapMasterBackup,
+): InstanceType<typeof BAP> {
 	let bap: InstanceType<typeof BAP>;
 	if (isLegacyBackup(backup)) {
 		bap = new BAP(backup.xprv);
@@ -65,7 +68,7 @@ export function bapFromBackup(backup: BapMasterBackup): InstanceType<typeof BAP>
 
 export function publicFields(
 	backup: BapMasterBackup,
-	bapId?: string
+	bapId?: string,
 ): PublicIdentity {
 	const bap = bapFromBackup(backup);
 	const ids = bap.listIds();
@@ -91,7 +94,10 @@ export function publicFields(
 	};
 }
 
-export function memberWif(backup: BapMasterBackup, bapId?: string): {
+export function memberWif(
+	backup: BapMasterBackup,
+	bapId?: string,
+): {
 	wif: string;
 	bapId: string;
 	pubkey: string;
@@ -120,12 +126,15 @@ export function rootPubkey(backup: BapMasterBackup): string | null {
 
 export async function encryptMaster(
 	backup: BapMasterBackup,
-	password: string
+	password: string,
 ): Promise<string> {
 	return encryptBackup(backup, password);
 }
 
-export async function decryptMaster(ciphertext: string, password: string): Promise<BapMasterBackup> {
+export async function decryptMaster(
+	ciphertext: string,
+	password: string,
+): Promise<BapMasterBackup> {
 	try {
 		const decrypted = await decryptBackup(ciphertext, password);
 		if (isType42Backup(decrypted) || isLegacyBackup(decrypted)) {
@@ -230,7 +239,7 @@ export function assertBitcoinBackupCiphertext(text: string): void {
 		looksLikeMnemonic(text)
 	) {
 		cryptoFail(
-			"refusing to upload plaintext backup (rootPk/xprv/wif/mnemonic present)"
+			"refusing to upload plaintext backup (rootPk/xprv/wif/mnemonic present)",
 		);
 	}
 	if (!isBitcoinBackupCiphertext(text)) {

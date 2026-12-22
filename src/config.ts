@@ -14,7 +14,10 @@ function envRaw(name: string): string | undefined {
 	return process.env[name];
 }
 
-function envMustBeNonEmpty(name: string, value: string | undefined): string | undefined {
+function envMustBeNonEmpty(
+	name: string,
+	value: string | undefined,
+): string | undefined {
 	if (value === undefined) {
 		return undefined;
 	}
@@ -50,7 +53,10 @@ export function loadConfig(args: ParsedArgs): RuntimeConfig {
 	}
 
 	const jarFlag = flag(args, "cookie-jar");
-	const jarEnv = envMustBeNonEmpty("SIGMA_COOKIE_JAR", envRaw("SIGMA_COOKIE_JAR"));
+	const jarEnv = envMustBeNonEmpty(
+		"SIGMA_COOKIE_JAR",
+		envRaw("SIGMA_COOKIE_JAR"),
+	);
 	const cookieJar = jarFlag ?? jarEnv ?? join(home, "cookies.txt");
 	if (cookieJar === "") {
 		envFail("SIGMA_COOKIE_JAR is set but empty");

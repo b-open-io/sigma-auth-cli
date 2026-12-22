@@ -5,7 +5,12 @@ import { isLegacyBackup, isType42Backup } from "bitcoin-backup";
 import type { ParsedArgs } from "./args.ts";
 import { boolFlag, flag, flagList } from "./args.ts";
 import { backupPath, type RuntimeConfig } from "./config.ts";
-import { cookieHeaderFor, deleteJar, loadJar, sessionCookieNames } from "./cookies.ts";
+import {
+	cookieHeaderFor,
+	deleteJar,
+	loadJar,
+	sessionCookieNames,
+} from "./cookies.ts";
 import { CliError, cryptoFail, usage } from "./error.ts";
 import { ensureDir, pathExists, readText, writeSecretFile } from "./fsutil.ts";
 import { createHttp, requestJson, throwHttp } from "./http.ts";
@@ -300,10 +305,19 @@ export async function authSignUp(
 				);
 			}
 			const sessionCookie = cookieHeaderFor(
-				`${cfg.baseUrl}/api/user/bap-ids`, loadJar(client.cookieJar),
+				`${cfg.baseUrl}/api/user/bap-ids`,
+				loadJar(client.cookieJar),
 			);
-			if (!/(?:^|; )(?:__Secure-)?better-auth\.session_token=[^;]+/.test(sessionCookie)) {
-				throw new CliError(6, "enrollment_unverified", "Enrollment did not provide a usable session cookie; no profile registration was attempted");
+			if (
+				!/(?:^|; )(?:__Secure-)?better-auth\.session_token=[^;]+/.test(
+					sessionCookie,
+				)
+			) {
+				throw new CliError(
+					6,
+					"enrollment_unverified",
+					"Enrollment did not provide a usable session cookie; no profile registration was attempted",
+				);
 			}
 
 			const registered = await requestJson(

@@ -8,6 +8,11 @@ import { agentStore } from "../src/agent-store.ts";
 import { parseArgs } from "../src/args.ts";
 import { loadConfig } from "../src/config.ts";
 
+function must<T>(value: T | null | undefined, what: string): T {
+	if (value === null || value === undefined) throw new Error(`missing ${what}`);
+	return value;
+}
+
 const origin = "http://localhost:19119";
 const issuer = `${origin}/api/auth`;
 const config = {
@@ -58,9 +63,12 @@ function fixture() {
 			const body = JSON.parse(String(init?.body));
 			expect(body.mode).toBe("delegated");
 			expect(body.capabilities).toEqual(["profile.read"]);
-			const token = new Headers(init?.headers).get("authorization")!.slice(7);
+			const token = must(
+				new Headers(init?.headers).get("authorization"),
+				"authorization",
+			).slice(7);
 			const claims = JSON.parse(
-				Buffer.from(token.split(".")[1]!, "base64url").toString(),
+				Buffer.from(must(token.split(".")[1], "part"), "base64url").toString(),
 			);
 			publicKey = claims.agent_public_key;
 			return Response.json({
@@ -101,17 +109,22 @@ function fixture() {
 			});
 		}
 		if (url.endsWith("/capability/execute")) {
-			const token = new Headers(init?.headers).get("authorization")!.slice(7);
+			const token = must(
+				new Headers(init?.headers).get("authorization"),
+				"authorization",
+			).slice(7);
 			const parts = token.split(".");
-			const claims = JSON.parse(Buffer.from(parts[1]!, "base64url").toString());
+			const claims = JSON.parse(
+				Buffer.from(must(parts[1], "part"), "base64url").toString(),
+			);
 			expect(claims.aud).toBe(`${issuer}/capability/execute`);
 			expect(claims.capabilities).toEqual(["profile.read"]);
 			expect(
 				verify(
 					null,
 					Buffer.from(`${parts[0]}.${parts[1]}`),
-					createPublicKey({ key: publicKey!, format: "jwk" }),
-					Buffer.from(parts[2]!, "base64url"),
+					createPublicKey({ key: must(publicKey, "publicKey"), format: "jwk" }),
+					Buffer.from(must(parts[2], "part"), "base64url"),
 				),
 			).toBe(true);
 			return Response.json({

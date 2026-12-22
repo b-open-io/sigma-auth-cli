@@ -29,20 +29,24 @@ function envPassword(): string | undefined {
 
 export async function resolvePassword(
 	args: ParsedArgs,
-	required: boolean
+	required: boolean,
 ): Promise<string | undefined> {
 	const fromFile = flag(args, "password-file");
 	const fromStdin = boolFlag(args, "password-stdin");
 	const fromEnv = envPassword();
 	const sources = [fromFile, fromStdin ? "stdin" : undefined, fromEnv].filter(
-		(item) => item !== undefined
+		(item) => item !== undefined,
 	);
 	if (sources.length > 1) {
-		usage("use exactly one of --password-file, --password-stdin, or SIGMA_BACKUP_PASSWORD");
+		usage(
+			"use exactly one of --password-file, --password-stdin, or SIGMA_BACKUP_PASSWORD",
+		);
 	}
 	if (sources.length === 0) {
 		if (required) {
-			usage("password required: --password-file, --password-stdin, or SIGMA_BACKUP_PASSWORD");
+			usage(
+				"password required: --password-file, --password-stdin, or SIGMA_BACKUP_PASSWORD",
+			);
 		}
 		return undefined;
 	}
