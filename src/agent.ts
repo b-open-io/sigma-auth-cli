@@ -225,16 +225,17 @@ async function requestAccess(
 	return approval;
 }
 
-function showLink(cfg: RuntimeConfig, approval: Approval, renewed: boolean) {
-	progress(
-		cfg,
+/** The link and code are the point of the command, so --quiet does not hide them. */
+function showLink(approval: Approval, renewed: boolean) {
+	const lines = [
 		renewed
 			? "The earlier link is about to lapse. Use this new one:"
 			: "Ask the owner to open this link and approve:",
-	);
-	progress(cfg, `  link: ${approval.link}`);
-	progress(cfg, `  code: ${approval.userCode}`);
-	progress(cfg, "The owner should approve only if the page shows this code.");
+		`  link: ${approval.link}`,
+		`  code: ${approval.userCode}`,
+		"The owner should approve only if the page shows this code.",
+	];
+	process.stderr.write(`${lines.join("\n")}\n`);
 }
 
 async function agentStatus(net: Network, state: AgentState): Promise<Json> {
@@ -299,7 +300,7 @@ async function awaitApproval(
 				waiting.name,
 				waiting.terms,
 			);
-			showLink(waiting.cfg, approval, true);
+			showLink(approval, true);
 		}
 		await Bun.sleep(approval.intervalMs);
 	}
@@ -679,7 +680,7 @@ async function connect(
 	);
 	const deadline = Date.now() + waitSeconds * 1000;
 	const approval = await requestAccess(net, state, path, name, terms);
-	showLink(cfg, approval, false);
+	showLink(approval, false);
 	await awaitApproval(
 		{ cfg, name, net, path, renewMarginMs: renewMargin * 1000, state, terms },
 		approval,

@@ -43,7 +43,7 @@ export async function diagnoseBap(
 		"GET",
 		`/api/bap/profile?bapId=${encodeURIComponent(bapId)}`,
 	);
-	if (profileRes.status >= 500) {
+	if (profileRes.status >= 400 && profileRes.status !== 404) {
 		throwHttp(
 			"/api/bap/profile",
 			profileRes.status,

@@ -33,9 +33,14 @@ export type OutputMode = {
 	quiet: boolean;
 };
 
+/** Strings from a server are cleaned in JSON too; line breaks and tabs are already escaped. */
+function jsonLine(value: unknown): string {
+	return `${JSON.stringify(value, (_key, item) => (typeof item === "string" ? cleanText(item) : item))}\n`;
+}
+
 export function printJson(ok: boolean, data: unknown, error?: unknown): void {
 	if (ok) {
-		process.stdout.write(`${JSON.stringify({ ok: true, data })}\n`);
+		process.stdout.write(jsonLine({ ok: true, data }));
 		return;
 	}
 	const body: Record<string, unknown> = { ok: false };
@@ -45,7 +50,7 @@ export function printJson(ok: boolean, data: unknown, error?: unknown): void {
 	if (data !== undefined) {
 		body.data = data;
 	}
-	process.stdout.write(`${JSON.stringify(body)}\n`);
+	process.stdout.write(jsonLine(body));
 }
 
 export function printHuman(mode: OutputMode, text: string): void {

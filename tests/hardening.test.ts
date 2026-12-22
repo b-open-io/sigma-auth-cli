@@ -16,7 +16,7 @@ import { loadConfig } from "../src/config.ts";
 import { CliError } from "../src/error.ts";
 import { ensureDir, writeSecretFile } from "../src/fsutil.ts";
 import { decryptMaster, encryptMaster } from "../src/identity.ts";
-import { printHuman, reportError } from "../src/output.ts";
+import { printHuman, printJson, reportError } from "../src/output.ts";
 
 const mode = (path: string) => statSync(path).mode & 0o777;
 
@@ -116,5 +116,39 @@ test("a Sigma server that cannot take self-connecting agents says so plainly", a
 		);
 	} finally {
 		server.stop(true);
+	}
+});
+
+test("JSON output is cleaned too", () => {
+	const out = spyOn(process.stdout, "write").mockImplementation(() => true);
+	try {
+		printJson(true, { text: "a\u001b[2Jb\nc" });
+		expect(String(out.mock.calls[0]?.[0])).toBe(
+			'{"ok":true,"data":{"text":"a?[2Jb\\nc"}}\n',
+		);
+	} finally {
+		out.mockRestore();
+	}
+});
+
+test("diagnose bap reports a rate limit as one, not as a missing profile", async () => {
+	const { diagnoseBap } = await import("../src/diagnose.ts");
+	const original = globalThis.fetch;
+	globalThis.fetch = (async () =>
+		new Response("slow down", {
+			status: 429,
+			headers: { "retry-after": "5" },
+		})) as unknown as typeof fetch;
+	try {
+		const args = parseArgs(["diagnose", "bap", "--bap-id", "x", "--json"]);
+		let code = 0;
+		try {
+			await diagnoseBap(args, loadConfig(args));
+		} catch (error) {
+			code = error instanceof CliError ? error.exitCode : -1;
+		}
+		expect(code).toBe(5);
+	} finally {
+		globalThis.fetch = original;
 	}
 });

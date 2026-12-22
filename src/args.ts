@@ -5,8 +5,6 @@ const BOOL_FLAGS = new Set([
 	"quiet",
 	"force",
 	"help",
-	"signin",
-	"push-backup",
 	"public",
 	"password-stdin",
 ]);

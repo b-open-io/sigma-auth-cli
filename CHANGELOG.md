@@ -5,15 +5,21 @@
 ### Changed
 
 - Send the sign-in server's own Origin with every request that carries the session cookie, sign-out included. Sigma Auth refuses cookie-authenticated changes that do not say where they came from; versions 0.0.1 to 0.0.6 are told to update.
-- `agent` now starts the connection itself: `agent connect` makes the agent's own keys, asks for access, shows the owner a link and code, waits, proves its wallet key and collects the permission the owner signs. The agent accepts permissions only from its owner's wallet key (from the server, `--owner-key`, or confirmed at a terminal) and re-checks them before use. New `agent collect` and `agent present`; `agent status` makes one request. The setup-code flow and `agent capabilities`, `execute` and `disconnect` are removed with it.
+- `agent` now starts the connection itself: `agent connect` makes the agent's own keys, asks for access, shows the owner a link and code, waits, proves its wallet key and collects the permission the owner signs. The agent accepts permissions only from its owner's wallet key (from the server, `--owner-key`, or confirmed at a terminal) and re-checks them before use. New `agent collect` and `agent present`; `agent status` makes one request. The setup-code flow and the commands `agent capabilities`, `agent execute` and `agent disconnect` are removed.
 - Update every dependency: @bsv/sdk 4, bitcoin-backup 0.2, bsv-bap 0.3.7, TypeScript 7, @types/bun, Biome 2.6. Drop `@auth/agent`; add `@bsv/auth`.
 - Upgrade the remediated BSV dependencies (thanks to Ty J Everett).
 
 - Folders the CLI creates are private to you; a folder that already exists is left as it is (it no longer fails in `/tmp`).
 - `--force` writes a new file and swaps it in, so a failed write never destroys the old backup.
 - A wrong password, or a file that is not a backup, gets a plain sentence.
-- Server text is stripped of control characters wherever it is printed.
+- Control characters in server text are replaced with `?` wherever it is printed, `--json` included.
 - A Sigma server that cannot take self-connecting agents yet says so plainly.
+
+- `identity create` no longer has `--signin` or `--push-backup`: a new key is never enrolled, so they could not work. Use `auth sign-up`, then `backup push`.
+- `oauth register` no longer says the token endpoint rejects a client without a signing key; it describes the public-client (PKCE) and signed-client paths.
+- `agent connect --quiet` still prints the link and code.
+- `diagnose bap` reports a rate limit or other failure instead of "no profile".
+- `--help` lists every agent and `oauth register` flag, `--timeout`, `--force` and the cookie jar default.
 
 ### Unchanged
 

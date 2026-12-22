@@ -601,69 +601,6 @@ describe("auth sign-in HTTP", () => {
 		}
 	});
 
-	test("password-stdin compose with --signin does not reread stdin", async () => {
-		const dir = tmp();
-		const out = join(dir, "id.bep");
-		const jar = join(dir, "cookies.txt");
-		let reads = 0;
-		const spy = spyOn(Bun.stdin, "text").mockImplementation(async () => {
-			reads += 1;
-			if (reads > 1) {
-				return "";
-			}
-			return `${PASSWORD}\n`;
-		});
-		const original = globalThis.fetch;
-		globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
-			const url = String(input);
-			if (url.endsWith("/api/auth/sign-in/sigma")) {
-				return new Response(
-					JSON.stringify({
-						token: "sess",
-						user: { id: "user-1", pubkey: "02ab" },
-					}),
-					{
-						status: 200,
-						headers: {
-							"set-cookie": "better-auth.session_token=abc; Path=/; HttpOnly",
-						},
-					},
-				);
-			}
-			if (url.endsWith("/api/user/bap-ids")) {
-				return new Response(JSON.stringify({ success: true }), { status: 200 });
-			}
-			return new Response("nope", { status: 404 });
-		}) as unknown as typeof fetch;
-		try {
-			const { code } = await capture(
-				[
-					"identity",
-					"create",
-					"--label",
-					"agent",
-					"--out",
-					out,
-					"--json",
-					"--home",
-					dir,
-					"--password-stdin",
-					"--signin",
-					"--cookie-jar",
-					jar,
-					"--base-url",
-					"https://auth.sigmaidentity.com",
-				],
-				{ SIGMA_BACKUP_PASSWORD: undefined },
-			);
-			expect(code).toBe(0);
-			expect(reads).toBe(1);
-		} finally {
-			spy.mockRestore();
-			globalThis.fetch = original;
-		}
-	});
-
 	test("AT-023 Retry-After is included in the error", async () => {
 		const dir = tmp();
 		const out = join(dir, "id.bep");
@@ -845,39 +782,6 @@ afterEach(() => {
 });
 
 describe("explicit identity enrollment", () => {
-	test("identity create --signin never enrolls an unknown identity", async () => {
-		const dir = tmp();
-		const routes: string[] = [];
-		const original = globalThis.fetch;
-		globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
-			routes.push(new URL(String(input)).pathname);
-			return new Response(
-				JSON.stringify({ code: "RESTORE_PROFILE_NOT_FOUND" }),
-				{ status: 403 },
-			);
-		}) as typeof fetch;
-		try {
-			const result = await capture(
-				[
-					"identity",
-					"create",
-					"--label",
-					"agent",
-					"--home",
-					dir,
-					"--signin",
-					"--json",
-				],
-				{ SIGMA_BACKUP_PASSWORD: PASSWORD },
-			);
-			expect(result.code).toBe(2);
-			expect(routes).toEqual(["/api/auth/sign-in/sigma"]);
-			expect(existsSync(join(dir, "identity.bep"))).toBe(true);
-		} finally {
-			globalThis.fetch = original;
-		}
-	});
-
 	for (const scenario of [
 		"fresh",
 		"existing",
