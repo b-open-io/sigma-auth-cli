@@ -775,7 +775,7 @@ Commands:
                 [--identity BAP_ID] [--owner-key HEX] [--wait SECONDS] [--state FILE]
   agent status [--state FILE]
   agent collect [--wait SECONDS] [--owner-key HEX] [--state FILE]
-  agent present --service URL [--serial SERIAL] [--state FILE]
+  agent present --service URL [--service-key HEX] [--serial SERIAL] [--state FILE]
   identity create    Create Type42 master + first BAP, encrypt, write .bep
   identity info      Decrypt local backup; print public fields
   backup encrypt     Encrypt a BapMasterBackup JSON file to .bep

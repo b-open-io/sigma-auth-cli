@@ -790,6 +790,11 @@ async function present(
 		"--service address",
 		true,
 	);
+	// Optional pin: when given, the service must prove exactly this key.
+	const pinned = flag(args, "service-key");
+	if (pinned !== undefined && !isCompressedPublicKey(pinned)) {
+		usage("--service-key must be a compressed public key in hex");
+	}
 	const serial = flag(args, "serial");
 	let permission: StoredPermission | undefined;
 	for (const entry of state.permissions) {
@@ -809,6 +814,11 @@ async function present(
 		);
 	}
 	const serviceKey = await serviceIdentityKey(state, service);
+	if (pinned !== undefined && serviceKey !== pinned) {
+		agentFail(
+			`${service.origin} proved key ${serviceKey}, not the --service-key you gave; nothing was sent`,
+		);
+	}
 	const response = await authFetch(state).fetch(service.href, {
 		allowPayments: false,
 		expectedIdentityKey: serviceKey,

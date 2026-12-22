@@ -141,7 +141,8 @@ session.
 - `present` sends a permission Sigma has accepted to another service over
   BRC-104. The permission is revealed to the service's BRC-103 identity key,
   the key the service proves in the BRC-104 handshake at its own
-  `/.well-known/auth`; the request is pinned to that key. It never pays, and
+  `/.well-known/auth`; the request is pinned to that key. `--service-key HEX` is
+  optional: when given, the service must prove exactly that key or nothing is sent. It never pays, and
   exits 0 whatever the service answers: read `status` in the JSON.
 
 HTTPS is required (HTTP only on localhost). The approval link must be on the
