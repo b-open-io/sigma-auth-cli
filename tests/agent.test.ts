@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrivateKey } from "@bsv/sdk";
-import { agentCommand, agentOrigin, clean } from "../src/agent.ts";
+import { agentCommand, agentOrigin, clean, ownerPrompt } from "../src/agent.ts";
 import { type AgentState, newState, saveState } from "../src/agent-keys.ts";
 import { parseArgs } from "../src/args.ts";
 import { loadConfig } from "../src/config.ts";
@@ -298,4 +298,210 @@ test("a certificate listed under another serial number, or by another owner, is 
 	const { output } = await run(origin, home, ["collect", "--state", state]);
 	expect(JSON.parse(output).data.finished).toBe(false);
 	expect(JSON.parse(readFileSync(state, "utf8")).permissions).toEqual([]);
+});
+
+const OWNER = PrivateKey.fromRandom().toPublicKey().toString();
+const OTHER = PrivateKey.fromRandom().toPublicKey().toString();
+
+function pendingFor(holder: string, certifier: string) {
+	return Response.json({
+		delegations: [
+			{
+				certificate: {
+					certifier,
+					fields: {},
+					serialNumber: "s1",
+					subject: holder,
+					type: DELEGATION_TYPE,
+				},
+				revealTo: SIGMA_KEY,
+				revelationPath: "/api/agents/agent-1/delegations/s1/revelation",
+				serialNumber: "s1",
+				subjectKeyring: {},
+			},
+		],
+	});
+}
+
+test("with no owner key known and nobody to ask, nothing is accepted and the state stays empty", async () => {
+	let holder = "";
+	const { origin } = sigma((_request, url) =>
+		url.pathname.endsWith("/delegations/pending")
+			? pendingFor(holder, OWNER)
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	const saved = await withState(origin, state, () => undefined);
+	holder = PrivateKey.fromHex(saved.identityPrivateKey)
+		.toPublicKey()
+		.toString();
+	const interactive = ownerPrompt.interactive;
+	ownerPrompt.interactive = () => false;
+	try {
+		await expect(
+			run(origin, home, ["collect", "--state", state]),
+		).rejects.toThrow("--owner-key");
+	} finally {
+		ownerPrompt.interactive = interactive;
+	}
+	const after = JSON.parse(readFileSync(state, "utf8"));
+	expect(after.ownerKey).toBeUndefined();
+	expect(after.permissions).toEqual([]);
+});
+
+test("a person at the keyboard can decline the key, and then nothing is accepted", async () => {
+	let holder = "";
+	const { origin } = sigma((_request, url) =>
+		url.pathname.endsWith("/delegations/pending")
+			? pendingFor(holder, OWNER)
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	const saved = await withState(origin, state, () => undefined);
+	holder = PrivateKey.fromHex(saved.identityPrivateKey)
+		.toPublicKey()
+		.toString();
+	const { interactive, confirm } = ownerPrompt;
+	ownerPrompt.interactive = () => true;
+	ownerPrompt.confirm = () => false;
+	try {
+		const { output } = await run(origin, home, ["collect", "--state", state]);
+		expect(JSON.parse(output).data.finished).toBe(false);
+	} finally {
+		ownerPrompt.interactive = interactive;
+		ownerPrompt.confirm = confirm;
+	}
+	const after = JSON.parse(readFileSync(state, "utf8"));
+	expect(after.ownerKey).toBeUndefined();
+	expect(after.permissions).toEqual([]);
+});
+
+test("a confirmed owner key is saved before anything else is asked of the network", async () => {
+	let holder = "";
+	const { origin } = sigma((_request, url) =>
+		url.pathname.endsWith("/delegations/pending")
+			? pendingFor(holder, OWNER)
+			: undefined,
+	);
+	const { home, state } = setup(origin);
+	const saved = await withState(origin, state, () => undefined);
+	holder = PrivateKey.fromHex(saved.identityPrivateKey)
+		.toPublicKey()
+		.toString();
+	const { interactive, confirm } = ownerPrompt;
+	ownerPrompt.interactive = () => true;
+	ownerPrompt.confirm = () => true;
+	try {
+		// The certificate is not signed, so it is refused, but the key was
+		// confirmed first and stays saved.
+		await run(origin, home, ["collect", "--state", state]);
+	} finally {
+		ownerPrompt.interactive = interactive;
+		ownerPrompt.confirm = confirm;
+	}
+	const after = JSON.parse(readFileSync(state, "utf8"));
+	expect(after.ownerKey).toBe(OWNER);
+	expect(after.permissions).toEqual([]);
+});
+
+test("--owner-key is saved before any network request", async () => {
+	const { home, state } = setup("http://127.0.0.1:9");
+	await withState("http://127.0.0.1:9", state, () => undefined);
+	await expect(
+		run("http://127.0.0.1:9", home, [
+			"collect",
+			"--state",
+			state,
+			"--owner-key",
+			OWNER,
+		]),
+	).rejects.toThrow();
+	expect(JSON.parse(readFileSync(state, "utf8")).ownerKey).toBe(OWNER);
+	await expect(
+		run("http://127.0.0.1:9", home, [
+			"collect",
+			"--state",
+			state,
+			"--owner-key",
+			OTHER,
+		]),
+	).rejects.toThrow("different owner key");
+});
+
+test("the approval status can name the owner, and a different one than the pinned key is an error", async () => {
+	const { origin } = sigma((request, url) => {
+		if (
+			url.pathname === "/api/auth/agent/register" &&
+			request.method === "POST"
+		) {
+			return Response.json({
+				agent_id: "agent-1",
+				approval: {
+					expires_in: 300,
+					interval: 1,
+					user_code: "ABCD-EFGH",
+					verification_uri_complete: `${url.origin}/agent/approve?code=ABCD-EFGH`,
+				},
+				host_id: "host-1",
+			});
+		}
+		if (url.pathname === "/api/auth/agent/status") {
+			return Response.json({ owner_identity_key: OWNER, status: "active" });
+		}
+		return undefined;
+	});
+	const a = setup(origin);
+	// Binding is not served here, so the run ends after the owner is adopted.
+	await expect(
+		run(origin, a.home, ["connect", "--name", "bot", "--state", a.state]),
+	).rejects.toThrow("Wallet binding");
+	expect(JSON.parse(readFileSync(a.state, "utf8")).ownerKey).toBe(OWNER);
+	const b = setup(origin);
+	await expect(
+		run(origin, b.home, [
+			"connect",
+			"--name",
+			"bot",
+			"--state",
+			b.state,
+			"--owner-key",
+			OTHER,
+		]),
+	).rejects.toThrow("different owner");
+});
+
+test("a stored permission that no longer checks out is not presented", async () => {
+	const { origin } = sigma(() => undefined);
+	const { home, state } = setup(origin);
+	const saved = await withState(origin, state, (draft) => {
+		draft.ownerKey = OWNER;
+	});
+	const holder = PrivateKey.fromHex(saved.identityPrivateKey)
+		.toPublicKey()
+		.toString();
+	saved.permissions.push({
+		// Revealed once, but by a different owner than the one trusted now.
+		certificate: {
+			certifier: OTHER,
+			fields: {},
+			serialNumber: "s1",
+			subject: holder,
+			type: DELEGATION_TYPE,
+		},
+		revealedToSigma: true,
+		serialNumber: "s1",
+		subjectKeyring: {},
+	});
+	saveState(state, saved);
+	await expect(
+		run(origin, home, [
+			"present",
+			"--state",
+			state,
+			"--service",
+			"http://127.0.0.1:9/x",
+			"--service-key",
+			OTHER,
+		]),
+	).rejects.toThrow("accepted");
 });

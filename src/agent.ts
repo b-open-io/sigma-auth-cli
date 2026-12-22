@@ -249,6 +249,19 @@ async function agentStatus(net: Network, state: AgentState): Promise<Json> {
 	return body;
 }
 
+/** The approving person's wallet key, when the server's approval status carries it. */
+function adoptServerOwner(waiting: Waiting, status: Json): void {
+	const key = status.owner_identity_key;
+	if (!isCompressedPublicKey(key)) return;
+	if (waiting.state.ownerKey !== undefined && waiting.state.ownerKey !== key) {
+		agentFail(
+			"Sigma says a different owner approved this agent than the key you trust",
+		);
+	}
+	waiting.state.ownerKey = key;
+	saveState(waiting.path, waiting.state);
+}
+
 type Waiting = {
 	net: Network;
 	cfg: RuntimeConfig;
@@ -268,7 +281,10 @@ async function awaitApproval(
 	let approval = first;
 	for (;;) {
 		const status = await agentStatus(waiting.net, waiting.state);
-		if (status.status === "active") return status;
+		if (status.status === "active") {
+			adoptServerOwner(waiting, status);
+			return status;
+		}
 		if (status.status !== "pending") {
 			agentFail(
 				`The owner did not approve this agent (status ${clean(status.status)})`,
@@ -394,6 +410,9 @@ async function revealToSigma(
 	item: Package,
 	permission: StoredPermission,
 ): Promise<boolean> {
+	if (!(await storedPermissionHolds(state, permission))) {
+		agentFail("The stored permission does not check out; not revealing it");
+	}
 	const target = new URL(item.revelationPath, state.base);
 	if (
 		target.origin !== state.base ||
@@ -432,7 +451,6 @@ type Collecting = {
 	state: AgentState;
 	path: string;
 	ownKey: string;
-	ownerKey: string | undefined;
 	trustKey: string;
 };
 
@@ -460,7 +478,7 @@ async function acceptPackage(
 		);
 		return false;
 	}
-	if (!ownerMatches(state, certificate, collecting.ownerKey)) {
+	if (!(await knownOwner(cfg, state, path, String(certificate.certifier)))) {
 		progress(
 			cfg,
 			`Skipping ${clean(item.serialNumber)}: it is not signed by the owner who approved.`,
@@ -477,20 +495,24 @@ async function acceptPackage(
 	if (item.revealTo !== collecting.trustKey) {
 		agentFail("revealTo is not the key Sigma's manifest publishes");
 	}
-	let permission = state.permissions.find(
-		(entry) => entry.serialNumber === item.serialNumber,
+	const checked: StoredPermission = {
+		certificate,
+		revealedToSigma: false,
+		serialNumber: item.serialNumber,
+		subjectKeyring: item.subjectKeyring,
+	};
+	// A stored entry is the same permission only with the same certifier and
+	// serial number, and is replaced only by the certificate just checked.
+	const at = state.permissions.findIndex(
+		(entry) =>
+			entry.serialNumber === item.serialNumber &&
+			entry.certificate.certifier === certificate.certifier,
 	);
-	if (!permission) {
-		permission = {
-			certificate,
-			revealedToSigma: false,
-			serialNumber: item.serialNumber,
-			subjectKeyring: item.subjectKeyring,
-		};
-		state.permissions.push(permission);
-		// Kept before revealing: Sigma forgets the keyring once it is revealed.
-		saveState(path, state);
-	}
+	if (at >= 0) state.permissions[at] = checked;
+	else state.permissions.push(checked);
+	const permission = checked;
+	// Kept before revealing: Sigma forgets the keyring once it is revealed.
+	saveState(path, state);
 	const fields = await permissionTerms(state, permission);
 	progress(
 		cfg,
@@ -498,32 +520,79 @@ async function acceptPackage(
 	);
 	if (!(await revealToSigma(cfg, state, item, permission))) return false;
 	permission.revealedToSigma = true;
-	state.ownerKey ??= String(certificate.certifier);
 	saveState(path, state);
 	return true;
 }
 
-/** Only the owner this agent has accepted permissions from, or was told, may sign for it. */
-function ownerMatches(
+/** Asks the person running the CLI. Replaced in tests. */
+export const ownerPrompt = {
+	interactive: (): boolean =>
+		Boolean(process.stdin.isTTY && process.stderr.isTTY),
+	confirm: (question: string): boolean =>
+		(prompt(question) ?? "").trim().toLowerCase() === "yes",
+};
+
+/**
+ * Is this certifier the owner who approved the agent? The key comes from the
+ * server's authenticated approval status, or from --owner-key, or from the
+ * person at the keyboard. With none of those the agent accepts nothing.
+ * Once known it is saved before anything else is asked of the network.
+ */
+async function knownOwner(
+	cfg: RuntimeConfig,
 	state: AgentState,
-	certificate: Json,
-	pinned: string | undefined,
-): boolean {
-	const expected = pinned ?? state.ownerKey;
-	return expected === undefined || certificate.certifier === expected;
+	path: string,
+	certifier: string,
+): Promise<boolean> {
+	if (state.ownerKey !== undefined) return state.ownerKey === certifier;
+	if (!isCompressedPublicKey(certifier)) return false;
+	if (!ownerPrompt.interactive()) {
+		agentFail(
+			`Sigma did not say who approved this agent, so the owner's key is unknown. Run again with --owner-key (the owner's wallet identity key). A permission was signed by ${certifier}`,
+		);
+	}
+	progress(cfg, `A permission was signed by wallet key ${certifier}.`);
+	if (
+		!ownerPrompt.confirm(
+			"Is that your owner's wallet identity key? Type yes to trust it: ",
+		)
+	) {
+		return false;
+	}
+	state.ownerKey = certifier;
+	saveState(path, state);
+	return true;
 }
 
-/** An owner key given on the command line is kept, and may not change. */
-function pinOwner(args: ParsedArgs, state: AgentState): string | undefined {
+/** An owner key given on the command line is kept at once, and may not change. */
+function pinOwner(args: ParsedArgs, state: AgentState, path: string): void {
 	const given = flag(args, "owner-key");
-	if (given === undefined) return undefined;
+	if (given === undefined) return;
 	if (!isCompressedPublicKey(given)) {
 		usage("--owner-key must be a compressed public key in hex");
 	}
 	if (state.ownerKey !== undefined && state.ownerKey !== given) {
 		agentFail("This agent already trusts a different owner key");
 	}
-	return given;
+	state.ownerKey = given;
+	ensureDir(dirname(path));
+	saveState(path, state);
+}
+
+/** A stored permission is checked again each time it is used. */
+async function storedPermissionHolds(
+	state: AgentState,
+	permission: StoredPermission,
+): Promise<boolean> {
+	const certificate = permission.certificate;
+	return (
+		state.ownerKey !== undefined &&
+		certificate.type === DELEGATION_TYPE &&
+		certificate.subject === identityKey(state).toPublicKey().toString() &&
+		certificate.serialNumber === permission.serialNumber &&
+		certificate.certifier === state.ownerKey &&
+		(await certificateIsSigned(certificate))
+	);
 }
 
 async function pendingPackages(collecting: Collecting): Promise<Package[]> {
@@ -544,13 +613,11 @@ async function collectUntil(
 	state: AgentState,
 	path: string,
 	deadline: number,
-	ownerKey?: string,
 ): Promise<boolean> {
 	const collecting: Collecting = {
 		cfg,
 		net,
 		ownKey: identityKey(state).toPublicKey().toString(),
-		ownerKey,
 		path,
 		state,
 		trustKey: await sigmaTrustKey(net, state.base),
@@ -605,8 +672,8 @@ async function connect(
 	if (state.base !== base) {
 		agentFail(`${path} belongs to ${state.base}; use another --state`);
 	}
-	const ownerKey = pinOwner(args, state);
 	ensureDir(dirname(path));
+	pinOwner(args, state, path);
 	saveState(path, state);
 	progress(
 		cfg,
@@ -625,14 +692,7 @@ async function connect(
 		cfg,
 		"Waiting for the owner to sign a permission for this wallet...",
 	);
-	const finished = await collectUntil(
-		net,
-		cfg,
-		state,
-		path,
-		deadline,
-		ownerKey,
-	);
+	const finished = await collectUntil(net, cfg, state, path, deadline);
 	if (!finished) {
 		throw new CliError(
 			6,
@@ -671,6 +731,7 @@ async function collect(
 	const path = statePath(args, cfg, base);
 	const state = loadState(path);
 	if (state.base !== base) agentFail(`${path} belongs to ${state.base}`);
+	pinOwner(args, state, path);
 	const waitSeconds = seconds(args, "wait", 0);
 	const finished = await collectUntil(
 		net,
@@ -678,7 +739,6 @@ async function collect(
 		state,
 		path,
 		Date.now() + waitSeconds * 1000,
-		pinOwner(args, state),
 	);
 	return emit(cfg, summary(state, finished, { state: path }));
 }
@@ -702,13 +762,16 @@ async function present(
 		usage("--service-key must be a compressed public key in hex");
 	}
 	const serial = flag(args, "serial");
-	const permission = state.permissions
-		.filter(
-			(entry) =>
-				entry.revealedToSigma &&
-				(serial === undefined || entry.serialNumber === serial),
-		)
-		.at(-1);
+	let permission: StoredPermission | undefined;
+	for (const entry of state.permissions) {
+		if (
+			entry.revealedToSigma &&
+			(serial === undefined || entry.serialNumber === serial) &&
+			(await storedPermissionHolds(state, entry))
+		) {
+			permission = entry;
+		}
+	}
 	if (!permission) {
 		agentFail(
 			serial

@@ -102,8 +102,11 @@ never holds or asks for the owner's identity key, password or session.
   then collects the permission the owner signs. It ends with exit status 6 if the
   owner approves and never signs; run `collect` after they do.
 - `status` makes one status request. `collect` picks up permissions and reveals
-  their terms to Sigma. `--owner-key HEX` pins the owner wallet key the agent
-  accepts permissions from; without it the first accepted owner is kept.
+  their terms to Sigma. The agent accepts permissions only from its owner's
+  wallet key: the key Sigma's approval status names, `--owner-key HEX`, or, at a
+  terminal, a key you confirm. It is saved before anything else is asked of the
+  network, and with none of these nothing is accepted. Each stored permission is
+  checked again before it is revealed or presented.
 - `present` sends a permission Sigma has accepted to another service over
   BRC-104. It requires the service to prove the key you name, and never pays.
 
