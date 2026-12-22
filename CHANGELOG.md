@@ -1,15 +1,10 @@
 # Changelog
 
-## Unreleased
-
-### Changed
-
-- `auth sign-up` signs the registration of the identity: one token from the account key and one from the identity's root key, over the path and the exact body. Servers that require proof of the identity refuse the older, unsigned registration.
-
 ## 0.0.7
 
 ### Changed
 
+- `auth sign-up` signs the registration of the identity: one token from the account key and one from the identity's root key, over the path and the exact body. Servers that require proof of the identity refuse the older, unsigned registration.
 - Send the sign-in server's own Origin with every request that carries the session cookie, sign-out included. Sigma Auth refuses cookie-authenticated changes that do not say where they came from; versions 0.0.1 to 0.0.6 are told to update.
 - `agent` now starts the connection itself: `agent connect` makes the agent's own keys, asks for access, shows the owner a link and code, waits, proves its wallet key and collects the permission the owner signs. The agent accepts permissions only from its owner's wallet key (from the server, `--owner-key`, or confirmed at a terminal) and re-checks them before use. New `agent collect` and `agent present`; `agent status` makes one request. The setup-code flow and the commands `agent capabilities`, `agent execute` and `agent disconnect` are removed.
 - Update every dependency: @bsv/sdk 4, bitcoin-backup 0.2, bsv-bap 0.3.7, TypeScript 7, @types/bun, Biome 2.6. Drop `@auth/agent`; add `@bsv/auth`.
