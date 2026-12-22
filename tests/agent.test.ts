@@ -176,21 +176,12 @@ test("present refuses a service address that is not https, or that has credentia
 			subjectKeyring: {},
 		});
 	});
-	const service = PrivateKey.fromRandom().toPublicKey().toString();
 	for (const address of [
 		"http://service.example.com/x",
 		"https://user:pw@service.example.com/x",
 	]) {
 		await expect(
-			run(origin, home, [
-				"present",
-				"--state",
-				state,
-				"--service",
-				address,
-				"--service-key",
-				service,
-			]),
+			run(origin, home, ["present", "--state", state, "--service", address]),
 		).rejects.toThrow("must be https");
 	}
 });
@@ -213,8 +204,6 @@ test("present will not send a permission Sigma has not accepted", async () => {
 			state,
 			"--service",
 			"http://127.0.0.1:9/x",
-			"--service-key",
-			PrivateKey.fromRandom().toPublicKey().toString(),
 		]),
 	).rejects.toThrow("accepted");
 });
@@ -243,8 +232,6 @@ test("a server that does not prove it is the service gets nothing and is an erro
 			state,
 			"--service",
 			`http://127.0.0.1:${plain.port}/x`,
-			"--service-key",
-			PrivateKey.fromRandom().toPublicKey().toString(),
 		]),
 	).rejects.toThrow();
 });
@@ -501,8 +488,6 @@ test("a stored permission that no longer checks out is not presented", async () 
 			state,
 			"--service",
 			"http://127.0.0.1:9/x",
-			"--service-key",
-			OTHER,
 		]),
 	).rejects.toThrow("accepted");
 });

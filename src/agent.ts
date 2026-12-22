@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { createAuthProof } from "@bsv/auth";
-import { AuthFetch, MasterCertificate, type WalletInterface } from "@bsv/sdk";
+import {
+	AuthFetch,
+	MasterCertificate,
+	Peer,
+	SimplifiedFetchTransport,
+	type WalletInterface,
+} from "@bsv/sdk";
 import { ProtoWallet } from "@bsv/sdk/wallet";
 import {
 	type AgentState,
@@ -361,10 +367,39 @@ type Package = {
 	serialNumber: string;
 };
 
+function agentWallet(state: AgentState): WalletInterface {
+	return new ProtoWallet(identityKey(state)) as unknown as WalletInterface;
+}
+
 function authFetch(state: AgentState): AuthFetch {
-	return new AuthFetch(
-		new ProtoWallet(identityKey(state)) as unknown as WalletInterface,
-	);
+	return new AuthFetch(agentWallet(state));
+}
+
+/**
+ * The key a permission is revealed to: the service's BRC-103 identity key,
+ * which it proves by signing the BRC-104 handshake at its origin's
+ * `/.well-known/auth`. Nothing else is configured or published for it.
+ */
+async function serviceIdentityKey(
+	state: AgentState,
+	service: URL,
+): Promise<string> {
+	let key: string | undefined;
+	try {
+		const peer = new Peer(
+			agentWallet(state),
+			new SimplifiedFetchTransport(service.origin),
+		);
+		key = (await peer.getAuthenticatedSession()).peerIdentityKey;
+	} catch {
+		key = undefined;
+	}
+	if (!isCompressedPublicKey(key)) {
+		agentFail(
+			`${service.origin} did not prove a BRC-103 identity key at /.well-known/auth`,
+		);
+	}
+	return key;
 }
 
 async function keyringFor(
@@ -755,11 +790,6 @@ async function present(
 		"--service address",
 		true,
 	);
-	const serviceKey =
-		flag(args, "service-key") ?? usage("--service-key is required");
-	if (!isCompressedPublicKey(serviceKey)) {
-		usage("--service-key must be a compressed public key in hex");
-	}
 	const serial = flag(args, "serial");
 	let permission: StoredPermission | undefined;
 	for (const entry of state.permissions) {
@@ -778,6 +808,7 @@ async function present(
 				: "No permission that Sigma has accepted yet; run agent collect",
 		);
 	}
+	const serviceKey = await serviceIdentityKey(state, service);
 	const response = await authFetch(state).fetch(service.href, {
 		allowPayments: false,
 		expectedIdentityKey: serviceKey,

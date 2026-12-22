@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `agent present` no longer takes `--service-key`. The permission is revealed to the service's BRC-103 identity key, which the agent learns from the service's BRC-104 handshake at its own `/.well-known/auth` (BRC-103 verifiable certificates carry a keyring for exactly that key), and the request is pinned to it. An address with no BRC-104 server behind it gets nothing.
+
 ## 0.0.7
 
 ### Changed

@@ -113,8 +113,7 @@ sigma agent connect --name "Research bot" --scope messages:read --hours 48 \
 sigma agent status --json
 # Only if connect ended before the permission arrived:
 sigma agent collect --wait 600 --json
-sigma agent present --service https://service.example/api \
-  --service-key <SERVICE_KEY_HEX> --json
+sigma agent present --service https://service.example/api --json
 ```
 
 `--owner-key` is the owner's wallet identity key: ask the owner for it.
@@ -140,8 +139,10 @@ session.
 - `collect` looks once unless you pass `--wait`, and exits 0 even when nothing
   arrived: read `finished` in the JSON.
 - `present` sends a permission Sigma has accepted to another service over
-  BRC-104. It requires the service to prove the key you name, and never pays.
-  It exits 0 whatever the service answers: read `status` in the JSON.
+  BRC-104. The permission is revealed to the service's BRC-103 identity key,
+  the key the service proves in the BRC-104 handshake at its own
+  `/.well-known/auth`; the request is pinned to that key. It never pays, and
+  exits 0 whatever the service answers: read `status` in the JSON.
 
 HTTPS is required (HTTP only on localhost). The approval link must be on the
 server you connected to. Control characters in anything the server sends are
