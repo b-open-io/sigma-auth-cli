@@ -767,7 +767,7 @@ Commands:
   doctor             Non-interactive health check
   diagnose bap       Public BAP profile (+ --pubkey registered-list check)
   diagnose identities  GET /api/user/bap-ids [--pubkey]
-  diagnose last-oauth  Last selected BAP for --pubkey --client-id
+  diagnose last-oauth  Your last selected BAP for --client-id (needs auth sign-in)
   diagnose client    Public OAuth client metadata --client-id
 
 Global flags:

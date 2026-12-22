@@ -18,6 +18,7 @@
 - `identity create` no longer has `--signin` or `--push-backup`: a new key is never enrolled, so they could not work. Use `auth sign-up`, then `backup push`.
 - `oauth register` no longer says the token endpoint rejects a client without a signing key; it describes the public-client (PKCE) and signed-client paths.
 - `agent connect --quiet` still prints the link and code.
+- `diagnose last-oauth` uses your sign-in and no longer takes `--pubkey`: Sigma answers it only for the signed-in person.
 - `diagnose bap` reports a rate limit or other failure instead of "no profile".
 - `--help` lists every agent and `oauth register` flag, `--timeout`, `--force` and the cookie jar default.
 
