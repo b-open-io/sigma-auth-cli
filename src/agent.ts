@@ -152,6 +152,14 @@ export async function agentCommand(
 	const origin = agentUrl(cfg.baseUrl).origin;
 	const { kv, storage } = agentStore(cfg.home);
 	let state: State | undefined;
+	const current = (): State => {
+		if (!state) fail("Registration state was not saved");
+		return state;
+	};
+	const requireAgentId = (): string => {
+		if (!agentId) fail("An agent id is required");
+		return agentId;
+	};
 	let revokeConfirmed = false;
 	const stateKey = (id: string) => `cli:state:${id}`;
 	const save = async () => {
@@ -270,7 +278,7 @@ export async function agentCommand(
 	};
 	try {
 		const provider = agentId
-			? await storage.getProviderConfig(state!.provider)
+			? await storage.getProviderConfig(current().provider)
 			: await client.discoverProvider(cfg.baseUrl);
 		if (!provider)
 			fail(
@@ -291,7 +299,7 @@ export async function agentCommand(
 					capabilities: requested,
 					mode: "delegated",
 				});
-				state!.status = result.status;
+				current().status = result.status;
 				await save();
 			} catch (error) {
 				if (error !== pending) throw error;
@@ -301,18 +309,21 @@ export async function agentCommand(
 		if (command === "status") {
 			// Approval may have completed before expiresAt while this CLI was stopped.
 			// Only the provider can declare the registration expired.
-			if (!terminal.has(state!.status) && Date.now() >= state!.nextPollAt) {
-				state!.nextPollAt = Date.now() + state!.intervalMs;
+			if (
+				!terminal.has(current().status) &&
+				Date.now() >= current().nextPollAt
+			) {
+				current().nextPollAt = Date.now() + current().intervalMs;
 				await save();
 				try {
-					const result = await client.agentStatus(agentId!);
-					state!.status = result.status;
+					const result = await client.agentStatus(requireAgentId());
+					current().status = result.status;
 				} catch (error) {
 					if (!(error instanceof CliError && error.status === 429)) throw error;
 				}
 			}
 			await save();
-			const connection = await storage.getAgentConnection(agentId!);
+			const connection = await storage.getAgentConnection(requireAgentId());
 			return output({
 				...state,
 				grants: connection?.capabilityGrants.map(
@@ -322,24 +333,25 @@ export async function agentCommand(
 						constraints,
 					}),
 				),
-				action: terminal.has(state!.status)
+				action: terminal.has(current().status)
 					? "Connect again to request new approval"
-					: state!.status === "pending"
+					: current().status === "pending"
 						? "Complete approval in your browser, then run status after nextPollAt"
 						: undefined,
 			});
 		}
 		if (command === "disconnect") {
-			await client.disconnectAgent(agentId!);
-			state!.status = "revoked";
+			await client.disconnectAgent(requireAgentId());
+			current().status = "revoked";
 			await save();
 			return output({ agentId, status: "revoked" });
 		}
-		if (state!.status !== "active")
+		if (!capability) usage("Execute requires --capability");
+		if (current().status !== "active")
 			fail("Agent is not active; run status after approval");
-		const connection = await storage.getAgentConnection(agentId!);
+		const connection = await storage.getAgentConnection(requireAgentId());
 		if (
-			!state!.requestedCapabilities.includes(capability!) ||
+			!current().requestedCapabilities.includes(capability) ||
 			!connection?.capabilityGrants.some(
 				(grant) => grant.capability === capability && grant.status === "active",
 			)
@@ -347,8 +359,8 @@ export async function agentCommand(
 			fail("Capability is not an active requested grant");
 		return output(
 			await client.executeCapability({
-				agentId: agentId!,
-				capability: capability!,
+				agentId: requireAgentId(),
+				capability,
 				arguments: argumentsValue,
 			}),
 		);

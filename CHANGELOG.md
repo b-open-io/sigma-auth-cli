@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7
+
+- Send the sign-in server's own Origin with every request that carries the session cookie. Sigma Auth refuses cookie-authenticated changes that do not say where they came from; older versions (0.0.1 to 0.0.6) will be told to update.
+- Remove non-null assertions in the agent command.
+
 ## 0.0.6
 
 - Add explicit agent-owned Type42 identity enrollment with both server-required proofs and verified profile mapping.
